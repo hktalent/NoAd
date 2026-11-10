@@ -287,30 +287,45 @@ Mac 上网不受 AdGuardHome 影响。仅局域网设备（手机等）的 DNS �
 2. **广告接口 API**：内嵌在业务域名（如 `*.snssdk.com`）中，路径含 `/ad/`、`/feed/ad`
    → mitmproxy 解密 HTTPS 后按路径规则拦截，返回 204 空响应
 
-### 5.2 SSL Pinning 解决方案（关键）
+### 5.2 SSL Pinning 与自适应解密（关键）
 
 红果短剧等字节系 App 启用了 **SSL Pinning（证书绑定）**，App 会校验服务器证书指纹，
-mitmproxy 的自签证书会被拒绝，导致所有 HTTPS 请求失败、视频无法播放。
+mitmproxy 的自签证书会被拒绝。实测（2026-11-10）报错如下：
 
-**解决方案：`--ignore-hosts` 直接透传**
-
-在 `docker-compose.yml` 中，mitmproxy 启动时配置 `--ignore-hosts` 参数，
-对字节系/红果相关域名**不做 SSL 解密，直接转发 TCP 流量**：
-
-```yaml
-command:
-  - mitmweb
-  - --ignore-hosts
-  - "snssdk\\.com|toutiao\\.com|hongguo\\.com|amemv\\.com|ixigua\\.com|douyinvod\\.com|bytedance\\.com|bytedns1\\.com|bytedns\\.net|aioho\\.com|gtvvod\\.com|huoshanstatic\\.com|douyin\\.com|fqnovel\\.com|bdurl\\.net"
+```
+TLS-FAIL api5-normal-lq.fqnovel.com err=The client does not trust the proxy's certificate ...
 ```
 
-**效果：**
-- App 直接与真实服务器握手，看到真实证书 → SSL Pinning 验证通过 → 视频正常播放
-- 广告域名（`ad.toutiao.com` 等）在 DNS 层被拦截，App 无法解析 → 广告无法加载
-- 其他非字节系域名的广告仍由 mitmproxy 拦截
+**旧做法（已废弃）：整段 `--ignore-hosts` 透传**
 
-> ⚠️ **注意**：必须用 `--ignore-hosts` 命令行选项，不能用 `--set ignore_hosts=`
-> （后者在当前 mitmproxy 版本不生效，会导致 SSL 仍被拦截）。
+把 `snssdk\.com|toutiao\.com|fqnovel\.com|zijieapi\.com|byteimg\.com...` 全部写进
+`--ignore-hosts`。代价是：代理对这些域名完全透明，**广告流量看不见也拦不住**，
+只剩 DNS 层可用。而残存广告恰恰走在业务 API / 内容 CDN 同一条链路上，
+DNS 无从区分 —— 这正是"规则加了一堆、广告还在"的根本原因。
+
+**现做法：按域名自适应解密 + 证书固定自动回退**
+
+1. `mitmproxy/rules/passthrough-hosts.txt` 只列**必须透传**的内容/系统域名
+   （`douyinvod`、`byteimg`、`douyinpic`、`fqnovelpic`、`bytegecko`、Apple 等）；
+2. 其余域名（`snssdk`、`zijieapi`、`fqnovel` 业务 API、`toutiao`…）默认尝试解密，
+   解密后 `block_ads.py` / `log_urls.py` 才看得见 URL；
+3. `scripts/adaptive_tls.py` 监听客户端握手失败：
+   - 出现 `does not trust the proxy's certificate` / `unknown ca` → **立即**判定为证书固定，
+     写入 `mitmproxy/certs/pinned-hosts.txt`，此后该域名自动透传；
+   - 其他握手失败累计 3 次同样降级。
+   所以最坏情况只是"每个域名第一次连接失败一次"，App 重试即恢复，不会再出现
+   "改一次规则、视频全挂"的循环。
+
+**已验证的证书固定域名（`certs/pinned-hosts.txt` 会自动累积）**
+
+```
+api5-normal-lq.fqnovel.com
+api5-normal-sinfonlinea.fqnovel.com
+```
+
+> ⚠️ 必须用 `--ignore-hosts` 命令行选项，不能用 `--set ignore_hosts=`
+> （后者在当前 mitmproxy 版本不生效）。
+
 
 ### 5.3 mitmproxy 的 DNS 必须走 AdGuardHome（关键）
 
@@ -381,18 +396,70 @@ docker compose restart mitmproxy
 tail -f mitmproxy/certs/blocked.log
 ```
 
-### 5.6 验证拦截效果
+### 5.6 验证拦截效果 · 广告审计
 
 ```bash
+# 一键审计：最近 N 分钟"广告类域名"到底拦住了什么、放过了什么
+python3 scripts/ad-audit.py        # 默认 15 分钟
+python3 scripts/ad-audit.py 60
+
 # 查看 mitmproxy 拦截日志
 ./scripts/status.sh
-
-# 实时查看拦截
 tail -f mitmproxy/certs/blocked.log
 
-# AdGuardHome 查询日志（Web UI → 日志）
-# 可看到被拦截的 DNS 查询（状态为被过滤器拦截）
+# 解密可见性：被解密的字节系请求 URL
+tail -f mitmproxy/certs/urls.log
 ```
+
+`ad-audit.py` 的核心判读逻辑：
+
+| 现象 | 含义 | 处置 |
+|---|---|---|
+| 「已拦截」里全是 `ads*` / `pangolin` / `ecombd*` | DNS 层在正常工作 | 无需处理 |
+| 「放行」里出现新广告域名 | 黑名单缺口 | 加到 AdGuardHome `user_rules` / `hongguo-blocklist.txt` |
+| 「放行」里全是内容域名（`p3-novel`、`douyinvod`、`api5-normal-*`） | 广告与内容同源，DNS 无解 | 见 5.7 |
+
+### 5.7 实测结论：为什么"还在出广告"
+
+2026-11-10 复测数据（最近 30 分钟，`python3 scripts/ad-audit.py 30`）：
+
+```
+已拦截  85  p3-aio.ecombdimg.com
+已拦截  85  p26-item.ecombdimg.com
+已拦截  84  p3-item.ecombdimg.com
+已拦截  49  p3-ad-sign.byteimg.com
+已拦截  36  log5-applog-lq.fqnovel.com
+已拦截  13  ads3-normal-lq.zijieapi.com
+已拦截   1  pgltt.pangolin-sdk-toutiao.com
+```
+
+结论分三层：
+
+1. **DNS 层没问题**：广告 API / 广告素材域名（`ads*-normal-lq.zijieapi.com`、
+   `p*-ad-sign.byteimg.com`、`ecombd*`、`pangolin-sdk-toutiao`、
+   `odf.app-ads-services.com`、`impression-asia.chinaliftoff.io`）全部命中并沉洞，
+   查询日志里没有任何"被放行的广告域名"。
+2. **代理层无法补位**：红果 iOS 客户端对 `api*.fqnovel.com` 做了证书固定，
+   mitmproxy 一解密就 `client does not trust the proxy's certificate`，
+   没有解密就没有 URL、没有响应体，`block_ads.py` 对字节系流量完全不可见。
+3. **剩下的广告是"内容同源"的**：红果的信息流广告位、剧集推广卡、开屏素材
+   都由业务 API（`api5-normal-lq.fqnovel.com`）下发，素材走
+   `p3-novel*.byteimg.com` / `p3-sign.douyinpic.com` / `douyinvod.com`
+   这些**正常播放也必须用**的 CDN。DNS 能沉洞的都是"广告专属域名"，
+   同源链路上的广告位无从区分；此外 App 会**本地缓存广告池**，
+   即使域名已封，已缓存的广告仍会继续展示一段时间。
+
+**所以"加规则"这条路已经到头了。** 要真正去掉这类同源广告，只有下面几种真实可行的手段：
+
+| 手段 | 可行性 | 说明 |
+|---|---|---|
+| 清 App 缓存 + 长时间在线 | 立即验证 | 先排除"广告缓存"因素：App 内清缓存/重装，观察 1～2 天是否明显减少 |
+| Android 版 + LSPatch/Frida | 高 | 安卓可脱壳、可 `frida-unpinning`，解密后按 JSON 字段剔除广告位，才是根治 |
+| iOS 越狱 + Frida SSL unpinning | 低 | 需越狱设备；不越狱无法绕过证书固定 |
+| 换第三方去广告客户端 | 视版权风险 | 与本项目无关 |
+
+本项目当前的定位应调整为：**DNS 层把所有"广告专属域名"打干净（已达成），
+代理层保留自适应解密能力用于排查与未来不固定证书的广告 SDK，不再指望它拦红果同源广告**。
 
 ---
 
@@ -478,29 +545,32 @@ tar xzf adguard-backup.tar.gz
 
 ### Q2: 红果短剧开启代理后视频无法播放？
 
-这是因为红果短剧启用了 **SSL Pinning**。本项目已通过 `--ignore-hosts` 解决此问题：
-- 字节系域名直接透传，不做 SSL 解密 → SSL Pinning 验证通过 → 视频正常播放
-- 广告域名由 DNS 层拦截
+这是因为红果短剧启用了 **SSL Pinning**。本项目通过「自适应解密」解决：
+- 内容/系统域名按 `rules/passthrough-hosts.txt` 透传 → SSL Pinning 验证通过 → 视频正常播放
+- 一旦某个业务域名被检测到证书固定，`scripts/adaptive_tls.py` 会自动把它加入
+  `certs/pinned-hosts.txt` 并改为透传，**不需要手工维护 ignore-hosts**
 
 如果仍无法播放，请检查：
-1. mitmproxy 容器是否使用 `--ignore-hosts`（而非 `--set ignore_hosts=`）
-2. 红果短剧相关域名是否在 ignore-hosts 列表中
-3. 查看 mitmproxy 日志是否有 `Client TLS handshake failed`：
-   ```bash
-   docker compose logs mitmproxy | grep "TLS handshake failed"
-   ```
-   若有，说明该域名不在 ignore-hosts 中，需将其域名加入列表并重启 mitmproxy。
+1. mitmproxy 容器的 `--ignore-hosts` 只保留内网 + 苹果域名的兜底项
+2. `docker compose logs mitmproxy | grep "TLS handshake failed"` 看是否有新域名被解密
+3. `cat mitmproxy/certs/pinned-hosts.txt` 确认相关域名已被自动登记
+4. `mitmproxy/rules/passthrough-hosts.txt` 里是否漏了某个内容 CDN 域名
 
 ### Q3: 红果短剧广告仍未被拦截？
 
-可能原因：
+**先跑审计，不要靠猜**：
 
-1. **广告走 DoH/DoT**：App 内置加密 DNS，绕过系统 DNS。
-   → 在 AdGuardHome 中开启「DNS 安全设置」→ 拦截 DoH/DoT 请求
-2. **广告域名不在黑名单**：
-   → 按 5.4 节抓包分析，补充规则到 `mitmproxy/rules/hongguo-blocklist.txt`
-3. **广告使用新域名**：
-   → 在 mitmproxy Web UI 中观察广告请求，将域名加入 AdGuardHome 用户规则
+```bash
+python3 scripts/ad-audit.py 15
+```
+
+然后按结果分三种情况处置：
+
+1. **「放行」里出现新的广告域名** → 该域名没进黑名单，补到 AdGuardHome 用户规则。
+2. **「放行」里全是内容域名** → 广告与内容同源（服务端内嵌广告位），
+   DNS 层无解；红果 iOS 客户端又证书固定、无法解密改写，见 5.7 节结论。
+3. **一条广告域名都没有，但广告仍出现** → 大概率是 App 本地缓存的广告池，
+   清缓存 / 重装后观察 1～2 天；仍存在即属第 2 种。
 
 ### Q4: mitmproxy 启动后手机无法上网？
 

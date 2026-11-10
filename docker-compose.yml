@@ -74,14 +74,22 @@ services:
       - ssl_insecure=true
       - --set
       - web_password=mitmproxy
-      # 字节系/红果短剧域名直接透传，不做 SSL 解密（避免 SSL Pinning 导致 App 无法使用）
+      # 只保留"绝对不能解密"的兜底域名（内网地址 + 苹果系统域名）。
+      # 字节系域名不再整段透传 —— 改由 scripts/adaptive_tls.py 按域名逐个决策：
+      #   内容/CDN（douyinvod、byteimg、douyinpic、fqnovelpic ...）透传，保证能播放；
+      #   业务/广告 API（snssdk、zijieapi、fqnovel api、toutiao ...）尝试解密，
+      #   从而能按 URL 和响应内容拦广告；某域名真启用 SSL Pinning 时，
+      #   adaptive_tls.py 会检测到"客户端拒绝证书"并自动降级为透传（落盘 pinned-hosts.txt）。
       - --ignore-hosts
-      # 字节系/红果内容、CDN、API 域名一律透传不解密（App 有 SSL Pinning，
-      # 解密会被客户端拒绝证书 → 连接断开 → 图片/视频加载失败）。
-      # 这些域名的广告拦截交给 AdGuardHome DNS 层（沉洞到 0.0.0.0）。
-      - "10\\.\\d+\\.\\d+\\.\\d+|172\\.(1[6-9]|2[0-9]|3[01])\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|127\\.\\d+\\.\\d+\\.\\d+|localhost|\\.local|snssdk\\.com|toutiao\\.com|hongguo\\.com|amemv\\.com|ixigua\\.com|douyinvod\\.com|bytedance\\.com|bytedns1\\.com|bytedns\\.net|aioho\\.com|gtvvod\\.com|huoshanstatic\\.com|douyin\\.com|fqnovel\\.com|fqnovelpic\\.com|fqnovelstatic\\.com|byteimg\\.com|douyinpic\\.com|zijieapi\\.com|bytednsdoc\\.com|toutiaostatic\\.com|bytegecko\\.com|ugsdk\\.cn|ecombdimg\\.com|ecombdapi\\.com|bdurl\\.net|bytedanceapi\\.com|icloud\\.com|apple\\.com|apple-cloudkit\\.com|icloud-content\\.com"
+      - "10\\.\\d+\\.\\d+\\.\\d+|172\\.(1[6-9]|2[0-9]|3[01])\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|127\\.\\d+\\.\\d+\\.\\d+|localhost|\\.local|apple\\.com|icloud\\.com|icloud-content\\.com|mzstatic\\.com"
+      # 自适应解密策略（透传名单见 rules/passthrough-hosts.txt）
+      - -s
+      - /home/mitmproxy/scripts/adaptive_tls.py
       - -s
       - /home/mitmproxy/scripts/block_ads.py
+      # 记录被解密的字节系请求 URL，用于定位广告接口
+      - -s
+      - /home/mitmproxy/scripts/log_urls.py
       # 诊断：记录进入代理的每个请求，定位"自连接回环"触发源（只日志不改流量）
       - -s
       - /home/mitmproxy/scripts/diag_connects.py

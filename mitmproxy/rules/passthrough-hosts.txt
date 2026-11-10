@@ -1,0 +1,52 @@
+# =============================================================================
+# mitmproxy 透传名单（不解密，原样转发）
+# 由 scripts/adaptive_tls.py 读取；未命中的域名一律尝试解密。
+#
+# 一行一个正则（区分大小写的正则语法，匹配时忽略大小写）。
+#
+# 原则：
+#   1. 内容/媒体 CDN —— 解密会导致图片、视频、封面加载失败，必须透传
+#   2. 系统域名（Apple / iCloud）—— 与本任务无关，透传更稳
+#   3. 业务 API、广告 API —— 不要放进来，让代理解密后才能按 URL / 响应内容拦截
+#
+# 注意：如果某个域名确实启用了 SSL Pinning，App 会拒绝证书，
+#       adaptive_tls.py 会自动把它记到 certs/pinned-hosts.txt 并改为透传，
+#       无需手工加到本文件。
+# =============================================================================
+
+# --- 内容 / 视频 / 图片 CDN ---------------------------------------------
+douyinvod\.com
+douyinpic\.com
+byteimg\.com
+fqnovelpic\.com
+fqnovelstatic\.com
+bytegecko\.com
+bytednsdoc\.com
+bytedns1\.com
+bytedns\.net
+bytedanceimg\.com
+bytemaimg\.com
+ecombdimg\.com
+aioho\.com
+gtvvod\.com
+huoshanstatic\.com
+toutiaostatic\.com
+ixigua\.com
+bytecdn\.com
+
+# --- 系统 / 与本任务无关 ------------------------------------------------
+apple\.com
+icloud\.com
+icloud-content\.com
+mzstatic\.com
+
+# --- 说明：以下域名故意不加入（走解密）--------------------------------
+# snssdk\.com        业务 + 广告 API（如 api-access.snssdk.com、vas.snssdk.com）
+# zijieapi\.com      广告 API（ads*-normal-*.zijieapi.com）
+# fqnovel\.com       红果/番茄业务 API（api5-normal-lq.fqnovel.com —— 信息流、广告位）
+# toutiao\.com       广告平台
+# bytedance\.com     业务
+# ugsdk\.cn          抖音开放平台 SDK
+# ecombdapi\.com     电商广告 API（已被 DNS 拦掉）
+# bdurl\.net         落地页/短链统计
+# skq-one\.com       广告
