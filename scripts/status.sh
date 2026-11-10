@@ -38,3 +38,24 @@ if [[ -f "$BLOCKED_LOG" ]]; then
 else
     echo "  暂无拦截记录（日志文件: ${BLOCKED_LOG}）"
 fi
+
+
+echo "===== 1. 应用防火墙总开关 ====="
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate
+echo "===== 2. 隐身模式 ====="
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --getstealthmode
+echo "===== 3. 是否阻止所有传入连接 ====="
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --getblockall
+echo "===== 4. 已允许/阻止的程序列表(找 docker/python/mitm) ====="
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --listapps
+echo "===== 5. pf 全局是否启用 + 规则计数 ====="
+sudo pfctl -s info | head -5
+sudo pfctl -s nat
+sudo pfctl -a adguard -s nat
+
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setblockall off
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setstealthmode off
+# 放行 Docker 的端口转发后端进程（如果之前被你点过"拒绝"）
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --unblockapp /Applications/Docker.app/Contents/MacOS/com.docker.backend
+
+sudo /usr/libexec/ApplicationFirewall/socketfilterfw --setglobalstate off

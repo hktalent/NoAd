@@ -76,9 +76,15 @@ services:
       - web_password=mitmproxy
       # 字节系/红果短剧域名直接透传，不做 SSL 解密（避免 SSL Pinning 导致 App 无法使用）
       - --ignore-hosts
-      - "10\\.\\d+\\.\\d+\\.\\d+|172\\.(1[6-9]|2[0-9]|3[01])\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|127\\.\\d+\\.\\d+\\.\\d+|localhost|\\.local|snssdk\\.com|toutiao\\.com|hongguo\\.com|amemv\\.com|ixigua\\.com|douyinvod\\.com|bytedance\\.com|bytedns1\\.com|bytedns\\.net|aioho\\.com|gtvvod\\.com|huoshanstatic\\.com|douyin\\.com|fqnovel\\.com|bdurl\\.net|bytedanceapi\\.com|icloud\\.com|apple\\.com|apple-cloudkit\\.com|icloud-content\\.com"
+      # 字节系/红果内容、CDN、API 域名一律透传不解密（App 有 SSL Pinning，
+      # 解密会被客户端拒绝证书 → 连接断开 → 图片/视频加载失败）。
+      # 这些域名的广告拦截交给 AdGuardHome DNS 层（沉洞到 0.0.0.0）。
+      - "10\\.\\d+\\.\\d+\\.\\d+|172\\.(1[6-9]|2[0-9]|3[01])\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|127\\.\\d+\\.\\d+\\.\\d+|localhost|\\.local|snssdk\\.com|toutiao\\.com|hongguo\\.com|amemv\\.com|ixigua\\.com|douyinvod\\.com|bytedance\\.com|bytedns1\\.com|bytedns\\.net|aioho\\.com|gtvvod\\.com|huoshanstatic\\.com|douyin\\.com|fqnovel\\.com|fqnovelpic\\.com|fqnovelstatic\\.com|byteimg\\.com|douyinpic\\.com|zijieapi\\.com|bytednsdoc\\.com|toutiaostatic\\.com|bytegecko\\.com|ugsdk\\.cn|ecombdimg\\.com|ecombdapi\\.com|bdurl\\.net|bytedanceapi\\.com|icloud\\.com|apple\\.com|apple-cloudkit\\.com|icloud-content\\.com"
       - -s
       - /home/mitmproxy/scripts/block_ads.py
+      # 诊断：记录进入代理的每个请求，定位"自连接回环"触发源（只日志不改流量）
+      - -s
+      - /home/mitmproxy/scripts/diag_connects.py
     networks:
       - ad-net
 
