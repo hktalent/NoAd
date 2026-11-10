@@ -205,32 +205,38 @@ Mac 上网不受 AdGuardHome 影响。仅局域网设备（手机等）的 DNS �
 
 ### 4.2 iOS（iPhone / iPad）
 
-确保手机与 Mac 在同一局域网，先查 Mac 的局域网 IP（如 `192.168.0.128`）。
+确保手机与 Mac 在同一局域网。**不要手抄旧教程里的 IP**：Mac 走 DHCP，地址会漂
+（本项目实测从 `192.168.0.128` 漂到 `192.168.0.135`，手机里配的旧地址会让整个链路直接失效）。
+启动脚本会打印当前该填的地址：
 
-以下示例以 Mac IP `192.168.0.128` 为例，实际替换为你自己的 Mac IP。
+```bash
+./scripts/start.sh          # 末尾「手机端要填的地址」一节
+./scripts/doctor.sh         # 有 IP 漂移会直接告警
+```
+
+下文用 `<MacIP>` 表示脚本打印出来的局域网 IP。
 
 **a. 配置 DNS（只填一条）：**
 
 1. 设置 → Wi-Fi → 点击当前 Wi-Fi 的 ⓘ
-2. 配置 DNS → 手动 → 添加服务器：`192.168.0.128`
+2. 配置 DNS → 手动 → 添加服务器：`<MacIP>`
 3. 删除其他所有 DNS 服务器（只保留这一条，否则广告请求可能绕过过滤）
 4. 存储
 
 > ✅ AdGuardHome 通过 pf 转发监听标准 53 端口，iOS 直接使用 Mac IP 即可，**无需安装任何 App**。
+> ⚠️ pf 转发在 Mac 重启后会丢失，`./scripts/start.sh` 会自动重新加载；核对用 `./scripts/doctor.sh`。
 
 **b. 配置 HTTP 代理（用于拦截 App 内嵌广告，推荐开启）：**
 
 1. 设置 → Wi-Fi → 当前 Wi-Fi ⓘ → 配置代理 → 手动
-2. 服务器：`192.168.0.128`，端口：`8082`
+2. 服务器：`<MacIP>`，端口：`8082`
 3. 存储
 
-> ✅ **红果短剧等字节系 App 的 SSL Pinning 已解决**：
-> mitmproxy 配置了 `--ignore-hosts`，对字节系/红果相关域名（snssdk.com、toutiao.com、
-> hongguo.com、fqnovel.com、bdurl.net 等）**直接透传，不做 SSL 解密**，
-> App 的证书绑定验证通过，视频可正常播放。
-> 广告域名（ad.toutiao.com 等）由 DNS 层拦截，内嵌广告接口由 mitmproxy 拦截。
->
-> iOS 没有"绕过代理"字段，内网服务透传由 mitmproxy 的 `ignore-hosts` 配置处理。
+> ✅ 红果短剧等字节系 App 的 SSL Pinning 采用「自适应解密 + 自动回退」：
+> 内容/媒体 CDN 按 `mitmproxy/rules/passthrough-hosts.txt` 透传，
+> 业务 API 尝试解密，一旦检测到客户端拒绝证书就登记到 `mitmproxy/certs/pinned-hosts.txt`
+> 并永久透传。详见 5.2 节。
+
 
 **c. 下载 mitmproxy 根证书：**
 
@@ -468,10 +474,25 @@ tail -f mitmproxy/certs/urls.log
 ### 启动 / 停止
 
 ```bash
-./scripts/start.sh     # 启动
-./scripts/stop.sh      # 停止
-./scripts/status.sh    # 状态
+./scripts/start.sh            # 启动 + 健康自检 + 自动加载 pf 转发（会请求 sudo）
+./scripts/start.sh --no-pf    # 只起容器，不动 pf
+./scripts/stop.sh             # 停止容器（保留 pf 转发）
+./scripts/stop.sh --with-pf   # 停止容器 + 卸载 pf 转发
+./scripts/status.sh           # 只读状态
+./scripts/doctor.sh           # 一键体检，直接指出"起来了但不可用"的原因
 ```
+
+### 启动成功但手机没网 / 服务不可用
+
+按顺序排查（`./scripts/doctor.sh` 会把下面大部分直接判掉）：
+
+| 症状 | 原因 | 修复 |
+|---|---|---|
+| 手机 DNS 全部超时、网页打不开 | **pf 转发丢失**（Mac 重启 / `pfctl -f /dev/null` 后） | `./scripts/start.sh`，或 `sudo pfctl -a adguard -f pf/adguard.anchor && sudo pfctl -e` |
+| 换了个网络后突然全断 | **Mac 的 DHCP 地址变了**，手机里还是旧 IP | `./scripts/doctor.sh` 看当前 IP，把手机 DNS/代理改成新地址；建议在路由器给 Mac 做 DHCP 保留 |
+| 本机能用、手机不通 | 隧道/防火墙拦了 Docker 端口映射 | 系统设置 → 网络 → 防火墙，允许 `com.docker.backend` 接受传入连接 |
+| 8053 正常但 `:53` 不通 | `pf/adguard.anchor` 没加载 | 同上第 1 行 |
+| 容器反复重启 | 配置或卷权限 | `docker compose logs adguardhome` |
 
 ### 查看日志
 
