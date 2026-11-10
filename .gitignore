@@ -13,3 +13,6 @@ mitmproxy/certs/blocked.log
 # Docker
 .docker/
 ./.DS_Store
+
+# 运行时状态
+.state/
