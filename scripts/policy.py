@@ -93,6 +93,10 @@ AD_BLOCK = [
     "||*.miaozhen.com^",        # 秒针广告监测
     "||*.tanx.com^",            # 阿里 TanX 广告交易
     "||*.reachmax.cn^",
+    # 直播/带货广告链路（红果是短剧 App，本身没有直播；实测这几个域名在被放行）
+    "||webcast*.amemv.com^",
+    "||webcast*-open-*.douyin.com^",
+    "||*-webcast-gr-sourcecdn.bytegecko.com^",
     "||wmzfylgdsz.com^",
     "||market.wsskj520.cn^",
 ]
@@ -108,6 +112,8 @@ TRACK_BLOCK = [
     "||mon.toutiaocloud.com^",
     "||vas.snssdk.com^",
     "||dig.bdurl.net^",  # HTTPDNS：封掉可防止 App 自解析绕过 DNS
+    "||agoo-report.m.taobao.com^",   # 阿里移动统计
+    "||uland.taobao.com^$important", # 阿里妈妈落地；$important 用于压过订阅里的例外规则
 ]
 
 # 第三方 App 推广（"看广告下载某 App"类）—— 封落地页/官网/下载
