@@ -114,6 +114,11 @@ TRACK_BLOCK = [
 THIRD_PARTY_PROMO = [
     "||iliao.com^",       # 爱聊（原"陌声"），2026-11-11 实测在红果 feed 中投放
     "||ailiao.mobi^",     # 爱聊备用主站
+    # 阿里妈妈 / 淘宝客 广告点击与落地（只封广告链路，不动 taobao.com 主站，避免影响淘宝 App 使用）
+    "||s.click.taobao.com^",
+    "||uland.taobao.com^",
+    "||acc.alimama.com^",
+    "||re.taobao.com^",
 ]
 
 # 拼多多全家桶（用户明确要求全封）
