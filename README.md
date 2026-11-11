@@ -530,6 +530,26 @@ python3 scripts/policy.py strict    # 拦截优先：基础设施一起封（旧
    实测日志表明广告出现时没有新的网络请求，缓存是最可能的载体；
 3. 用 `scripts/watch-ad.py` 实时抓下一次广告的真实请求。
 
+### 5.9d 决定性实测：图片 CDN 同样证书固定（2026-11-11 13:20）
+
+把 `douyinpic` 从透传名单移出、让代理解密，观察 45 秒后日志：
+
+```
+TLS-FAIL p11.douyinpic.com  err=The client does not trust the proxy's certificate
+PINNING-DETECTED p11.douyinpic.com -> 改为透传
+TLS-FAIL p26.douyinpic.com  同上
+TLS-FAIL p3.douyinpic.com   同上
+urls.log 零新增（仅 gecko.zijieapi.com 可解密）
+```
+
+结论：**iOS 端字节系业务 API 与图片 CDN 全部证书固定，代理层零可见性。**
+加上 13:16:55 复盘（拼多多广告出现时"无任何新增域名"，PDD 域名全部已拦），
+可以断定：广告条目由 `api5-normal-lq.fqnovel.com` 的 feed JSON 服务端下发、
+素材走已放行的 `douyinpic`，**DNS/代理双层在 iOS 上已到物理上限**。
+广告主还在变（爱聊→天猫→拼多多），说明 feed 是实时刷新的，不是单纯缓存。
+
+→ 要"一条广告都没有"，必须改客户端数据：见 `docs/android-frida-plan.md`。
+
 ### 5.9c 实时盯广告流量
 
 广告一出现就运行（手机侧继续操作，这边实时打印每一条连接）：
