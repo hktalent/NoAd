@@ -110,6 +110,12 @@ TRACK_BLOCK = [
     "||dig.bdurl.net^",  # HTTPDNS：封掉可防止 App 自解析绕过 DNS
 ]
 
+# 第三方 App 推广（"看广告下载某 App"类）—— 封落地页/官网/下载
+THIRD_PARTY_PROMO = [
+    "||iliao.com^",       # 爱聊（原"陌声"），2026-11-11 实测在红果 feed 中投放
+    "||ailiao.mobi^",     # 爱聊备用主站
+]
+
 # 拼多多全家桶（用户明确要求全封）
 PDD_BLOCK = [
     "||pinduoduo.com^",
@@ -166,12 +172,13 @@ EXPERIMENT = [
 
 POLICIES = {
     # 业务优先：放行基础设施，硬封广告+埋点+电商+拼多多
-    "stable": (INFRA_ALLOW + COMMON_ALLOW, AD_BLOCK + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK),
+    "stable": (INFRA_ALLOW + COMMON_ALLOW,
+               AD_BLOCK + THIRD_PARTY_PROMO + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK),
     # 在 stable 基础上额外封"广告卡片专用 CDN"，用于验证广告是否来自这里
     "stable-exp": (INFRA_ALLOW + COMMON_ALLOW,
-                   AD_BLOCK + EXPERIMENT + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK),
+                   AD_BLOCK + EXPERIMENT + THIRD_PARTY_PROMO + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK),
     # 拦截优先：不分青红皂白全封（旧行为，会转圈）
-    "strict": (COMMON_ALLOW, AD_BLOCK + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK
+    "strict": (COMMON_ALLOW, AD_BLOCK + EXPERIMENT + THIRD_PARTY_PROMO + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK
                + [r.replace("@@", "") for r in INFRA_ALLOW]),
 }
 
@@ -187,13 +194,17 @@ def build_rules(policy: str) -> list[str]:
     if any(r in block for r in EXPERIMENT):
         lines.append("  - '! ---- 实验性：广告卡片专用素材 CDN（stable-exp 档）----'")
         lines += [f"  - '{r}'" for r in EXPERIMENT]
+    if any(r in block for r in THIRD_PARTY_PROMO):
+        lines.append("  - '! ---- 第三方 App 推广（爱聊等）----'")
+        lines += [f"  - '{r}'" for r in THIRD_PARTY_PROMO]
     lines.append("  - '! ---- 埋点/日志/HTTPDNS ----'")
     lines += [f"  - '{r}'" for r in TRACK_BLOCK]
     lines.append("  - '! ---- 拼多多全家桶（用户要求全封）----'")
     lines += [f"  - '{r}'" for r in PDD_BLOCK]
     # strict 档：额外把基础设施域名也封掉
     extra = [r for r in block
-             if r not in AD_BLOCK and r not in TRACK_BLOCK and r not in PDD_BLOCK and r not in EXPERIMENT]
+             if r not in AD_BLOCK and r not in TRACK_BLOCK and r not in PDD_BLOCK
+             and r not in EXPERIMENT and r not in THIRD_PARTY_PROMO]
     if extra:
         lines.append("  - '! ---- strict 档：基础设施一并封禁（会转圈）----'")
         lines += [f"  - '{r}'" for r in extra]
