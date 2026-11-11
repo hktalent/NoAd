@@ -467,6 +467,44 @@ tail -f mitmproxy/certs/urls.log
 本项目当前的定位应调整为：**DNS 层把所有"广告专属域名"打干净（已达成），
 代理层保留自适应解密能力用于排查与未来不固定证书的广告 SDK，不再指望它拦红果同源广告**。
 
+### 5.8 规则分级策略：为什么"封得越狠越转圈"
+
+实测数据（`python3 scripts/policy-audit.py 15`）暴露了一个此前没被发现的根本矛盾：
+
+```
+被 DNS 拦截、但 App 仍在高频连接的域名（2026-11-11）
+  3148 次  mon11-misc-lq.fqnovel.com      ← 埋点，封了无所谓
+  2305 次  p26-item.ecombdimg.com         ← 广告素材
+  1625 次  ads3-normal-lq.zijieapi.com    ← 广告 API
+   213 次  frontier100-toutiao-lf.fqnovel.com  ← 业务网关，封了 = 一直转圈
+    94 次  tnc0-alisc1.zijieapi.com        ← 网络配置
+    46 次  i.snssdk.com                    ← 通用 API 网关
+```
+
+`frontier100-toutiao-*.fqnovel.com` 是红果拉"剧集详情/播放参数"的网关，
+`gecko*/tnc*/mssdk*/bsync*/polaris*` 是资源包、网络配置、设置、账号同步。
+**这些域名和广告走的是同一套基础设施**：封住它们，广告确实少了，但 App 也拿不到播放参数，
+表现为"视频一直转圈"；放开它们，App 正常，广告又回来了。
+
+因此规则不能"一刀切"，本项目改成两档可切换策略，由 `scripts/policy.py` 统一管理
+（直接写进 AdGuardHome 的 `user_rules`，带 `POLICY-BEGIN/END` 标记）：
+
+```bash
+python3 scripts/policy.py status    # 看当前档位
+python3 scripts/policy.py stable    # 业务优先：放行基础设施，硬封广告/电商广告/埋点/拼多多（推荐）
+python3 scripts/policy.py strict    # 拦截优先：基础设施一起封（旧行为，会转圈）
+```
+
+- `stable` 档放行的是**通配**（`@@||frontier100-toutiao-*.fqnovel.com^`、`@@||tnc*.zijieapi.com^` 等），
+  因为 App 会在 lq/lf/hl 多个集群间切，写死单个节点会导致"某次启动就转圈"；
+- 硬封保持 `ads*`、`*-ad-sign`、`ecombd*`、`isaas*`、`pangolin*`、`applog`、`mon*`、拼多多全家桶；
+- 切换会自动停容器→改配置→起容器（AdGuardHome 运行时会覆盖 yaml，必须停容器再改），
+  并打印切换后的验证表。
+
+**代价必须说清楚**：`stable` 档下广告会通过 `frontier` 网关随 feed 一起回来，
+这是 iOS 上无法两全的根因（广告与内容同域名、且客户端证书固定，代理看不到内容）。
+想要"一条广告都没有"，只能走 5.7 里 Android + Frida 那条路。
+
 ---
 
 ## 六、日常运维
@@ -479,7 +517,9 @@ tail -f mitmproxy/certs/urls.log
 ./scripts/stop.sh             # 停止容器（保留 pf 转发）
 ./scripts/stop.sh --with-pf   # 停止容器 + 卸载 pf 转发
 ./scripts/status.sh           # 只读状态
-./scripts/doctor.sh           # 一键体检，直接指出"起来了但不可用"的原因
+./scripts/doctor.sh           # 一键体检（含播放关键域名是否被误封）
+python3 scripts/policy.py stable  # 规则档位：stable(能播/有少量广告) / strict(拦死/会转圈)
+python3 scripts/policy-audit.py   # 交叉核对"被拦但 App 仍在连"的域名
 ```
 
 ### 启动成功但手机没网 / 服务不可用

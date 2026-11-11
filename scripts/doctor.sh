@@ -48,6 +48,19 @@ code="$(curl -q -m 4 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3001/ 2>
 if [[ "$code" == "200" || "$code" == "302" ]]; then ok "Web UI 3001 可访问(http=$code)"; else fail "Web UI 3001 异常(http=${code:-000})"; fi
 
 echo ""
+echo "--- 3b. 播放关键域名（被误封会一直转圈）---"
+PLAY_CRITICAL="frontier100-toutiao-lf.fqnovel.com gecko5-lq.zijieapi.com tnc0-aliec2.zijieapi.com i-lq.snssdk.com api5-normal-lq.fqnovel.com p11.douyinpic.com"
+PLAY_BAD=0
+for h in $PLAY_CRITICAL; do
+    if dig +short +time=2 +tries=1 @127.0.0.1 -p 8053 "$h" A 2>/dev/null | grep -q '0\.0\.0\.0'; then
+        fail "播放关键域名被拦截: $h（转圈原因，python3 scripts/policy.py stable 可放行）"
+        PLAY_BAD=1
+    fi
+done
+[[ $PLAY_BAD -eq 0 ]] && ok "播放关键域名均可解析"
+echo "         当前规则策略: $(python3 "$PROJECT_DIR/scripts/policy.py" status 2>/dev/null | sed 's/.*当前策略: //')"
+
+echo ""
 echo "--- 4. mitmproxy 功能 ---"
 if proxy_ok 127.0.0.1 8082; then ok "HTTP 代理 8082 可出网"; else fail "代理 8082 无法出网（看 docker compose logs mitmproxy）"; fi
 code="$(curl -q -m 4 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8081/ 2>/dev/null)"
