@@ -114,11 +114,18 @@ TRACK_BLOCK = [
 THIRD_PARTY_PROMO = [
     "||iliao.com^",       # 爱聊（原"陌声"），2026-11-11 实测在红果 feed 中投放
     "||ailiao.mobi^",     # 爱聊备用主站
+    "||mosheng.com^",     # 爱聊原品牌"陌声"的旧域名（实测仍解析到阿里云，广告落地页可能回跳）
     # 阿里妈妈 / 淘宝客 广告点击与落地（只封广告链路，不动 taobao.com 主站，避免影响淘宝 App 使用）
     "||s.click.taobao.com^",
     "||uland.taobao.com^",
     "||acc.alimama.com^",
     "||re.taobao.com^",
+    # 同类"交友/婚恋"推广广告主：iOS 上无法拦广告卡展示，但可以掐掉点击后的落地/下载链路，
+    # 让这类广告拿不到转化（长期降低投放权重）。不封主 App 的自家 API，只封推广落地。
+    "||tantanapp.com^",   # 探探
+    "||immomo.com^",      # 陌陌
+    "||soulapp.cn^",      # Soul
+    "||soulapp.com^",
 ]
 
 # 拼多多全家桶（用户明确要求全封）
