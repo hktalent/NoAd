@@ -156,9 +156,20 @@ COMMON_ALLOW = [
     "@@||huoshanstatic.com^",
 ]
 
+# 实验性拦截：疑似"广告卡片专用"的素材 CDN
+#   p*-webcast.douyinpic.com  直播/带货卡片素材（红果本身没有直播，若误伤会体现在封面上）
+#   p*-clab.byteimg.com       创意实验室（广告创意素材）
+EXPERIMENT = [
+    "||p*-webcast.douyinpic.com^",
+    "||p*-clab.byteimg.com^",
+]
+
 POLICIES = {
     # 业务优先：放行基础设施，硬封广告+埋点+电商+拼多多
     "stable": (INFRA_ALLOW + COMMON_ALLOW, AD_BLOCK + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK),
+    # 在 stable 基础上额外封"广告卡片专用 CDN"，用于验证广告是否来自这里
+    "stable-exp": (INFRA_ALLOW + COMMON_ALLOW,
+                   AD_BLOCK + EXPERIMENT + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK),
     # 拦截优先：不分青红皂白全封（旧行为，会转圈）
     "strict": (COMMON_ALLOW, AD_BLOCK + TRACK_BLOCK + PDD_BLOCK + COMMON_BLOCK
                + [r.replace("@@", "") for r in INFRA_ALLOW]),
@@ -173,10 +184,19 @@ def build_rules(policy: str) -> list[str]:
         lines += [f"  - '{r}'" for r in allow]
     lines.append("  - '! ---- 广告/电商广告 ----'")
     lines += [f"  - '{r}'" for r in AD_BLOCK]
+    if any(r in block for r in EXPERIMENT):
+        lines.append("  - '! ---- 实验性：广告卡片专用素材 CDN（stable-exp 档）----'")
+        lines += [f"  - '{r}'" for r in EXPERIMENT]
     lines.append("  - '! ---- 埋点/日志/HTTPDNS ----'")
     lines += [f"  - '{r}'" for r in TRACK_BLOCK]
     lines.append("  - '! ---- 拼多多全家桶（用户要求全封）----'")
     lines += [f"  - '{r}'" for r in PDD_BLOCK]
+    # strict 档：额外把基础设施域名也封掉
+    extra = [r for r in block
+             if r not in AD_BLOCK and r not in TRACK_BLOCK and r not in PDD_BLOCK and r not in EXPERIMENT]
+    if extra:
+        lines.append("  - '! ---- strict 档：基础设施一并封禁（会转圈）----'")
+        lines += [f"  - '{r}'" for r in extra]
     return lines
 
 
@@ -259,7 +279,7 @@ def verify() -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("action", choices=["stable", "strict", "status"])
+    ap.add_argument("action", choices=["stable", "stable-exp", "strict", "status"])
     ap.add_argument("--dry", action="store_true", help="只打印规则，不改文件")
     a = ap.parse_args()
 

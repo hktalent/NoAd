@@ -139,7 +139,7 @@ filters:
     id: 1793959749
 whitelist_filters: []
 user_rules:
-  - '! policy = stable（scripts/policy.py 生成，改规则请改脚本）'
+  - '! policy = stable-exp（scripts/policy.py 生成，改规则请改脚本）'
   - '! ---- 基础设施白名单（不放行会转圈）----'
   - '@@||frontier100-toutiao-*.fqnovel.com^'
   - '@@||tnc*.zijieapi.com^'
@@ -185,6 +185,9 @@ user_rules:
   - '||*.reachmax.cn^'
   - '||wmzfylgdsz.com^'
   - '||market.wsskj520.cn^'
+  - '! ---- 实验性：广告卡片专用素材 CDN（stable-exp 档）----'
+  - '||p*-webcast.douyinpic.com^'
+  - '||p*-clab.byteimg.com^'
   - '! ---- 埋点/日志/HTTPDNS ----'
   - '||log*-applog*.fqnovel.com^'
   - '||rtlog*-applog*.fqnovel.com^'
@@ -207,6 +210,24 @@ user_rules:
   - '||pinduoduo.net^'
   - '||pddlive.com^'
   - '||yangshengba.com^'
+  - '! ---- strict 档：基础设施一并封禁（会转圈）----'
+  - '||ad.toutiao.com^'
+  - '||api-access.skq-one.com^'
+  - '||log.snssdk.com^'
+  - '||ad-sdk.snssdk.com^'
+  - '||adservice.google.com^'
+  - '||doubleclick.net^'
+  - '||googlesyndication.com^'
+  - '||umeng.com^'
+  - '||cnzz.com^'
+  - '||talkingdata.com^'
+  - '||gdt.qq.com^'
+  - '||e.qq.com^'
+  - '||byteadverts.com^'
+  - '||ecombdapi.com^'
+  - '||ecombdimg.com^'
+  - '||p6-mgsdk-sign.byteimg.com^'
+  - '||p9-mgsdk-sign.byteimg.com^'
 dhcp:
   enabled: false
   interface_name: ""
