@@ -61,6 +61,8 @@ INFRA_ALLOW = [
     "@@||i-lq.snssdk.com^",
     "@@||is-lq.snssdk.com^",
     "@@||timon.zijieapi.com^",
+    "@@||mssdk.bytedance.com^",                 # 设置 SDK（bytedance 主域下的 mssdk）
+    "@@||*.qznovelvod.com^",                    # 正片视频 CDN（实测正片走这里）
     "@@||pitaya.bytedance.com^",
     "@@||content-open.douyin.com^",
 ]
@@ -68,45 +70,38 @@ INFRA_ALLOW = [
 # 广告专属域名 / 广告 SDK / 电商广告（DNS 层能明确区分出来的）
 AD_BLOCK = [
     # 字节广告素材与广告 API
-    "||p3-ad-sign.byteimg.com^",
-    "||p6-ad-sign.byteimg.com^",
-    "||p9-ad-sign.byteimg.com^",
-    "||p11-ad-sign.byteimg.com^",
-    "||ads3-normal-lq.zijieapi.com^",
-    "||ads5-normal-lq.zijieapi.com^",
-    "||ads3-normal-lf.zijieapi.com^",
-    "||ads5-normal-lf.zijieapi.com^",
-    "||abtest3-misc-lq.zijieapi.com^",
+    # 用通配覆盖集群：实测广告 API 会在 lq/lf/xh/gl2 等多集群间切换，
+    # 写死 -lq/-lf 会漏掉 ads5-normal-xh 这类新集群（2026-11-11 实测发现）。
+    "||p*-ad-sign.byteimg.com^",
+    "||ads*-normal-*.zijieapi.com^",
+    "||ads*-normal-*.fqnovel.com^",
+    "||abtest*-misc-*.zijieapi.com^",
+    "||*-mgsdk-sign.byteimg.com^",
     # 穿山甲 / 巨量
     "||pangolin-sdk-toutiao.com^",
     "||pangolin16.sgsnssdk.com^",
     "||pgltt.pangolin-sdk-toutiao.com^",
     # 电商广告素材（抖音商城投放）
-    "||p3-aio.ecombdimg.com^",
-    "||p26-item.ecombdimg.com^",
-    "||p3-item.ecombdimg.com^",
-    "||isaas5-normal-lq.ecombdapi.com^",
-    "||isaas3-normal-lf.ecombdapi.com^",
-    "||ec3-core-lq.ecombdapi.com^",
-    "||ec5-core-lq.ecombdapi.com^",
-    "||ecom3-normal-lq.ecombdapi.com^",
-    "||ecom5-normal-lq.ecombdapi.com^",
+    "||p*-aio.ecombdimg.com^",
+    "||p*-item.ecombdimg.com^",
+    "||isaas*-normal-*.ecombdapi.com^",
+    "||ec*-core-*.ecombdapi.com^",
+    "||ecom*-normal-*.ecombdapi.com^",
     # 第三方广告 / 追踪
-    "||odf.app-ads-services.com^",
-    "||impression-asia.chinaliftoff.io^",
+    "||*.app-ads-services.com^",
+    "||*.chinaliftoff.io^",
+    "||*.miaozhen.com^",        # 秒针广告监测
+    "||*.tanx.com^",            # 阿里 TanX 广告交易
+    "||*.reachmax.cn^",
     "||wmzfylgdsz.com^",
     "||market.wsskj520.cn^",
 ]
 
 # 埋点 / 日志（不影响播放，封掉省流量+隐私）
 TRACK_BLOCK = [
-    "||log5-applog-lq.fqnovel.com^",
-    "||log3-applog-lq.fqnovel.com^",
-    "||rtlog3-applog-lq.fqnovel.com^",
-    "||rtlog5-applog-lq.fqnovel.com^",
-    "||mon3-misc-lq.fqnovel.com^",
-    "||mon11-misc-lq.fqnovel.com^",
-    "||mon11-misc-lf.fqnovel.com^",
+    "||log*-applog*.fqnovel.com^",
+    "||rtlog*-applog*.fqnovel.com^",
+    "||mon*-misc-*.fqnovel.com^",
     "||ma.zijieapi.com^",
     "||applog.zijieapi.com^",
     "||rtapplog.zijieapi.com^",

@@ -501,6 +501,33 @@ python3 scripts/policy.py strict    # 拦截优先：基础设施一起封（旧
 - 切换会自动停容器→改配置→起容器（AdGuardHome 运行时会覆盖 yaml，必须停容器再改），
   并打印切换后的验证表。
 
+**2026-11-11 追加实测（两条新结论）**：
+
+1. **图片 CDN 也被证书固定**。曾试着把 `douyinpic/byteimg/fqnovelpic` 从透传名单移出，
+   让代理解密以获取"广告图 vs 正片封面"的 URL 差异，结果 `p3-novel.byteimg.com`、
+   `lf3-reading.fqnovelpic.com` 都返回 `does not trust the proxy's certificate` —— 
+   **iOS 端所有字节媒体域名都 pin，代理永远看不到内容**，这条路彻底封死（已回滚）。
+2. **广告 API 会换集群**。11:26 的日志里出现 `ads5-normal-xh.zijieapi.com`（xh 集群），
+   旧的写死 `-lq/-lf` 规则漏掉了它。现在规则改为通配：`||ads*-normal-*.zijieapi.com^`、
+   `||p*-ad-sign.byteimg.com^`、`||ecombdimg.com^` 的 `p*-aio/p*-item`、
+   `||isaas*-normal-*.ecombdapi.com^`、`||*.miaozhen.com^`、`||*.tanx.com^` 等，
+   集群再切也不会漏。
+
+### 5.9 按时间点复盘"这次为什么出广告"
+
+用户能报出精确时间（如"11:26:20 又出广告了"）时，用这个工具一把定位：
+
+```bash
+python3 scripts/ad-moment.py 11:26:20      # 前后 90 秒
+python3 scripts/ad-moment.py 11:26 --wide  # 前后 5 分钟
+```
+
+它会输出那一刻 ① 代理看到的全部连接 ② 该时段**新出现**的 DNS 查询（前 30 分钟没有过的），
+并对每个域名标注当前是"拦截/放行"。判读规则：
+
+- 新出现且**放行** → 这次广告的实际来源（或正片内容），据此决定要不要补规则；
+- 全部**拦截** → 广告来自已放行的同源 CDN 或本地缓存，DNS 层到此为止。
+
 **代价必须说清楚**：`stable` 档下广告会通过 `frontier` 网关随 feed 一起回来，
 这是 iOS 上无法两全的根因（广告与内容同域名、且客户端证书固定，代理看不到内容）。
 想要"一条广告都没有"，只能走 5.7 里 Android + Frida 那条路。
