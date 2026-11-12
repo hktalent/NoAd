@@ -57,6 +57,8 @@ services:
       - ./mitmproxy/scripts:/home/mitmproxy/scripts:ro
       - ./mitmproxy/rules:/home/mitmproxy/rules:ro
       - ./mitmproxy/certs:/home/mitmproxy/.mitmproxy
+      # 视频落盘目录（save_video.py 输出：视频文件 + index.tsv 索引）
+      - ./captures:/home/mitmproxy/captures
     # 使用 mitmweb 运行自定义拦截脚本，同时提供 Web UI 查看流量
     command:
       - mitmweb
@@ -93,6 +95,9 @@ services:
       # 诊断：记录进入代理的每个请求，定位"自连接回环"触发源（只日志不改流量）
       - -s
       - /home/mitmproxy/scripts/diag_connects.py
+      # 自动保存被解密的视频，并把「URL / 文件名」写进 captures/videos/index.tsv
+      - -s
+      - /home/mitmproxy/scripts/save_video.py
     networks:
       - ad-net
 

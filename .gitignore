@@ -16,3 +16,4 @@ mitmproxy/certs/blocked.log
 
 # 运行时状态
 .state/
+captures/

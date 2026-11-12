@@ -567,6 +567,42 @@ urls.log 零新增（仅 gecko.zijieapi.com 可解密）
 
 → 要"一条广告都没有"，必须改客户端数据：见 `docs/android-frida-plan.md`。
 
+### 5.10 能不能用 mitmproxy 自动保存"正在播放的视频"？
+
+**在当前 iOS 环境下：不能。** 三条实测证据：
+
+1. **视频流量不进代理**：全量 `diag.log` 里与视频相关的 CONNECT 只有腾讯视频/淘宝直播，
+   红果这类域名（`v3/v6-reading.qznovelvod.com`）**一次都没有** —— 说明视频走 QUIC(UDP/443)
+   或长连接直连，而 HTTP 代理只接管 TCP。
+2. **就算进来也解不开**：`pinned-hosts.txt` 里已有
+   `v3-reading.qznovelvod.com` / `v6-reading.qznovelvod.com`，判定依据是
+   `The client does not trust the proxy's certificate`。
+3. 拿不到明文体，就无法落盘。
+
+**能力已经做好，条件一满足就自动工作**（三条链路，见下）：
+
+| 组件 | 作用 | 当前是否触发 |
+|---|---|---|
+| `mitmproxy/scripts/save_video.py` | 自动保存**能解密**的视频（mp4/m3u8/ts/mpd、`video/*`），落盘并写 `captures/videos/index.tsv` | iOS 否（全被 pin/QUIC） |
+| `scripts/android/capture-video-url.js` | Android 破 pinning 后从 feed JSON 提取播放地址，写 `/sdcard/redguo-videos.tsv`（时间/URL/建议文件名） | 需 Android |
+| `scripts/dl-video.sh` | `adb pull` 该日志后逐条下载到 `captures/videos/`，并补齐索引（带去重） | 需 Android |
+
+索引格式（`captures/videos/index.tsv`，制表符分隔）：
+
+```
+时间                  URL                                 文件名                        大小     主机   类型
+2026-11-12 10:20:31   https://…/xxx.mp4                   20261112-102031_xxx.mp4       10485760  a.com  video
+```
+
+用法：
+
+```bash
+./scripts/dl-video.sh                       # 从 Android 设备拉日志并批量下载
+./scripts/dl-video.sh <url> 我的短剧.mp4     # 直接下载单个 URL
+```
+
+注意：视频地址是**签名 URL**，通常几十分钟到几小时就失效，抓到就要立刻下载。
+
 ### 5.9c 实时盯广告流量
 
 广告一出现就运行（手机侧继续操作，这边实时打印每一条连接）：

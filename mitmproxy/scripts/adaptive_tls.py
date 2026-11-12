@@ -10,9 +10,10 @@
 本脚本做的事：
     1. 只有明确"内容/媒体 CDN、苹果系统域名"透传（见 rules/passthrough-hosts.txt）；
        业务 API / 广告 API 域名尝试正常解密，从而能按 URL、按响应内容拦截广告。
-    2. 一旦某个域名真的启用了 SSL Pinning（客户端拒绝 mitmproxy 证书），
-       脚本从 mitmproxy 日志里识别出来，落盘到 pinned-hosts.txt，
-       之后该域名自动改为透传 —— 不会再反复失败、不会一直破坏 App。
+    2. 一旦某个域名真的启用了 SSL Pinning（客户端明确回 certificate_unknown），
+       由 tls_failed_client 捕获并落盘到 pinned-hosts.txt，之后该域名自动改为透传。
+       注意：只有"明确的证书拒绝"才判定为固定；单纯握手中断（App 主动断开/切网）
+       不再计入，否则会把正常域名误判成固定、让 URL 级拦截彻底失效。
     3. 所有解密后的请求交给 block_ads.py / log_urls.py 处理。
 
 日志：
@@ -38,6 +39,8 @@ RELOAD_INTERVAL = 300.0  # 5 分钟重载一次规则文件
 
 # 兜底：即使规则文件丢了，这些也必须透传，否则内容/CDN 全挂
 DEFAULT_PASSTHROUGH = [
+    # 纯 IP 直连：签不出带 IP SAN 的证书，解密必然失败，直接透传
+    r"^\d{1,3}(\.\d{1,3}){3}$",
     r"^10\.\d+\.\d+\.\d+",
     r"^172\.(1[6-9]|2[0-9]|3[01])\.\d+\.\d+",
     r"^192\.168\.\d+\.\d+",
@@ -211,33 +214,5 @@ class AdaptiveTLS:
             pass
         _log(f"PINNING-DETECTED {host} -> 改为透传")
         ctx.log.warn(f"[adaptive_tls] {host} 握手始终失败，判定启用证书固定，已自动降级为透传")
-
-    def log(self, message: str, level: int = 0, exc_info=None) -> None:
-        """从 mitmproxy 日志识别"客户端不信任我们的证书"= SSL Pinning"""
-        if "Client TLS handshake failed" not in message:
-            return
-        markers = (
-            "does not trust the proxy's certificate",
-            "may not trust the proxy's certificate",
-            "client disconnected during the handshake",
-        )
-        if not any(m in message for m in markers):
-            return
-        m = re.search(r"for ([A-Za-z0-9._-]+)(?::\d+)?", message)
-        if not m:
-            return
-        host = m.group(1).lower()
-        if host in self.pinned:
-            return
-        self.pinned.add(host)
-        try:
-            PINNED_FILE.parent.mkdir(parents=True, exist_ok=True)
-            with PINNED_FILE.open("a", encoding="utf-8") as f:
-                f.write(f"{host}\n")
-        except Exception:
-            pass
-        _log(f"PINNING-DETECTED {host} -> 之后该域名改为透传（本条连接已失败，App 重试即恢复）")
-        ctx.log.warn(f"[adaptive_tls] {host} 启用了证书固定，已自动降级为透传")
-
 
 addons = [AdaptiveTLS()]
