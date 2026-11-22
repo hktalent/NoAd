@@ -8,6 +8,13 @@
 
 ## 一、方案架构
 
+> ⚠️ **2026-11-14 复测必读**：本次发现系统"完全没拦到"的直接原因是
+> **AdGuardHome 因静态 IP 被 mitmproxy 抢占而启动失败，静默宕机 6 小时**
+> （`Address already in use`，`restart: unless-stopped` 对创建期失败无效）。
+> 已修复并新增 `scripts/watchdog.sh`（每 60 秒探测实际拦截效果，异常自动复活）。
+> 完整分析见 [`docs/analysis-2026-11-14.md`](docs/analysis-2026-11-14.md)，
+> 一条命令自检：`./scripts/verify.sh`。
+
 ```
 ┌─────────────────────────────────────────────────────────────┐
 │                        你的设备                               │
@@ -635,6 +642,25 @@ python3 scripts/ad-moment.py 11:26 --wide  # 前后 5 分钟
 **代价必须说清楚**：`stable` 档下广告会通过 `frontier` 网关随 feed 一起回来，
 这是 iOS 上无法两全的根因（广告与内容同域名、且客户端证书固定，代理看不到内容）。
 想要"一条广告都没有"，只能走 5.7 里 Android + Frida 那条路。
+
+### 5.11 2026-11-14 复测：真正的原因是 DNS 层"死了"，不是规则不够
+
+- **AdGuardHome 宕机 6 小时 22 分**：`docker inspect` 显示
+  `failed to set up container networking: Address already in use`，
+  原因是 compose 里 AdGuardHome 固定 `172.20.0.2`，而 mitmproxy 没固定，
+  重启时先占了这个地址 → AdGuard 创建失败；`restart: unless-stopped` 对创建期失败无效，不会自愈。
+  **修复**：mitmproxy 固定为 `172.20.0.3`。
+- **代理层原来是空壳**：`blocked.log` 14 天里只有 Google 广告，红的广告域名
+  （`ads3/ad-sign/ecombd/isaas/mon11`）一条都没写进 mitmproxy 名单，也没有 CONNECT 钩子。
+  **修复**：`block_ads.py` 增加 23 条广告域名正则 + 内容白名单 + `http_connect()` 前置 403。
+- **手机裸 DNS 从未走 AdGuard**：43000 条查询日志里客户端只有 `172.20.0.3`（代理容器），
+  局域网 IP 出现 0 次；`pf` 转发未加载（53 被 mDNSResponder 占用，需 root）。
+  → 这是 QUIC/HTTPDNS 的旁路口，跑一次 `./scripts/pf-enable.sh` 可收窄。
+- **新增守护**：`scripts/watchdog.sh` 每 60 秒探测"广告域名是否真的沉洞"，
+  连续 2 次异常自动重建容器栈（`restart` 策略救不了创建期失败，只有它能救）。
+- **新增自检**：`./scripts/verify.sh` 输出 6 项实际效果，失败项直接给修复命令。
+
+完整证据链与处置见 [`docs/analysis-2026-11-14.md`](docs/analysis-2026-11-14.md)。
 
 ---
 

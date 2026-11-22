@@ -99,7 +99,11 @@ services:
       - -s
       - /home/mitmproxy/scripts/save_video.py
     networks:
-      - ad-net
+      ad-net:
+        # 必须固定：不固定时 Docker 会先给它 172.20.0.2（本该属于 AdGuardHome 的静态地址），
+        # 导致 AdGuardHome 启动报 "failed to set up container networking: Address already in use"，
+        # 表现就是 DNS 层整体消失、广告域名全部正常解析。
+        ipv4_address: 172.20.0.3
 
 networks:
   ad-net:
