@@ -14,6 +14,12 @@
 > 已修复并新增 `scripts/watchdog.sh`（每 60 秒探测实际拦截效果，异常自动复活）。
 > 完整分析见 [`docs/analysis-2026-11-14.md`](docs/analysis-2026-11-14.md)，
 > 一条命令自检：`./scripts/verify.sh`。
+>
+> ⚠️ **2026-12-08 补修**：pf 转发这条路**从建立起就没生效过** ——
+> `/etc/pf.conf` 缺 `rdr-anchor "adguard"` 引用（anchor 不被引用 = 规则凭空丢弃，
+> 命令不报错、端口不转发），叠加 rdr 规则位置非法、缺 `lo0` 规则、
+> 重启后 pf 默认 Disabled 三个坑。现在统一用 `sudo ./scripts/pf-install.sh` 安装，
+> 装完 `./scripts/start.sh` 的 [4/4] 会实测 53 口是否真的在转发。
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -117,18 +123,40 @@ cd /Users/51pwn/MyWork/AdGuardHome
 ### 3. 配置 pf 端口转发（让手机用标准 53 端口访问 DNS）
 
 ```bash
-./scripts/pf-enable.sh
+sudo ./scripts/pf-install.sh      # 一次性安装（会提示输入密码）
 ```
 
 该脚本会：
-1. 加载 pf 规则，将 `en0:53` 转发到 `127.0.0.1:8053`（仅局域网设备）
-2. 启用 pf
-3. 将 Mac 自身 DNS 设为公共 DNS（`223.5.5.5`, `119.29.29.29`）
+1. 把 anchor 装到 `/etc/pf.anchors/adguard`
+2. 在 `/etc/pf.conf` 里插入 `rdr-anchor "adguard"` 引用段（**这一步是关键**，见下方警告）
+3. 语法自检 → 重载 pf → 启用 pf
+4. 装 LaunchDaemon `com.51pwn.adguard.pf`，保证重启后 pf 仍是 enabled
+5. 用局域网 IP 实测 53 口：内容域名要能解析、广告域名要返回 `0.0.0.0`
 
-> 需要 sudo 权限。关闭转发：`./scripts/pf-disable.sh`
+> 关闭/卸载：`sudo ./scripts/pf-install.sh --remove`
+
+> ⚠️ **2026-12-08 修掉的历史坑（"pf 已加载但 53 仍不通"）**
+> 旧版 `pf-enable.sh` 只执行 `pfctl -a adguard -f pf/adguard.anchor`，
+> 但 `/etc/pf.conf` 里**从来没有** `rdr-anchor "adguard"` 这段引用。
+> pf 的 anchor 只有在规则集里被引用才会被评估，否则规则等于凭空丢弃：
+> 命令返回成功、`pfctl` 也不报错，但 53 端口一次都不转发 → 手机 DNS 全部超时。
+> 另外两个坑一并修了：
+> - 直接 `append` 到 `/etc/pf.conf` 末尾会报
+>   `Rules must be in order: options, normalization, queueing, translation, filtering`
+>   （`rdr-anchor` 属 translation 段，必须插在 filtering 段之前）
+> - 只有 `en0` 规则时，本机访问自己的局域网 IP（走 `lo0`）不生效，自检永远测不通 →
+>   已补 `lo0` 两条
 >
-> ⚠️ **Mac 自身不经过 AdGuardHome 过滤**：macOS pf 对 `lo0`（本地回环）的
-> 端口转发不可靠，因此 Mac 自身使用公共 DNS，仅局域网设备（手机等）走 AdGuardHome。
+> macOS 重启后 pf 默认是 **Disabled**（`/etc/pf.conf` 注释里明说
+> "PF will not be automatically enabled"），所以必须有 LaunchDaemon 执行 `pfctl -e`，
+> 否则规则重新加载了也不生效。
+
+> ⚠️ **Mac 自身不经过 AdGuardHome 过滤**：Mac 的 DNS 仍是公共 DNS，
+> 仅局域网设备（手机等）走 AdGuardHome。
+
+> ℹ️ `IP:8053` 从局域网直连在某些 macOS 上会被 docker-proxy 的 IPv6 通配监听吃掉
+> （TCP 能建连但不回包）。这不影响手机——手机走标准 53 转发。
+> `8053` 只作为 `127.0.0.1` 的本机调试端口。
 
 ### 4. AdGuardHome 已预配置完成
 

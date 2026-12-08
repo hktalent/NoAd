@@ -74,19 +74,17 @@ out=$(curl -q -m 10 -s -o /dev/null -w '%{http_code}' -x http://127.0.0.1:8082 h
 if [[ "$out" =~ ^[2-4] ]]; then ok "内容 CDN 经代理可达（${out}）"; else warn "内容 CDN 经代理异常（${out:-无响应}）"; fi
 
 echo ""
-echo "[5/6] pf 端口转发（手机裸 DNS 走 AdGuard 的前提，需 root）"
-if sudo -n true 2>/dev/null; then
-    if sudo pfctl -a adguard -s rules 2>/dev/null | grep -q 8053; then
-        ok "pf anchor 已加载"
-    else
-        bad "pf 未加载 → ./scripts/pf-enable.sh（需输入密码）"
-    fi
+echo "[5/6] pf 端口转发（手机裸 DNS 走 AdGuard 的前提）"
+LANIP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
+if ! grep -qE '^[[:space:]]*rdr-anchor[[:space:]]+"adguard"' /etc/pf.conf 2>/dev/null; then
+    bad "/etc/pf.conf 没有 adguard anchor 引用 → 规则是死的，53 永不转发"
+    echo "         修复： sudo $PROJECT_DIR/scripts/pf-install.sh"
+elif [[ -n "$LANIP" ]] && dig +short +time=3 +tries=1 @"$LANIP" -p 53 p11.douyinpic.com A 2>/dev/null | grep -qE '^[0-9]+\.'; then
+    ok "局域网 $LANIP:53 → AdGuard 转发生效"
+    r=$(dig +short +time=3 +tries=1 @"$LANIP" -p 53 p3-ad-sign.byteimg.com A 2>/dev/null | head -1)
+    if [[ "$r" == "0.0.0.0" ]]; then ok "且广告域名经 53 也被沉洞"; else warn "广告域名经 53 返回 ${r:-空}"; fi
 else
-    if dig +short +time=2 +tries=1 @127.0.0.1 -p 53 p11.douyinpic.com A 2>/dev/null | grep -qE '^[0-9]+\.'; then
-        warn "本机 53 有响应，但无 sudo 无法确认是否走 AdGuard"
-    else
-        warn "无 sudo 权限，无法检查；若不是你自己在用，手机裸 DNS 不会经过 AdGuard"
-    fi
+    bad "anchor 已引用但 $LANIP:53 仍不通 → sudo ./scripts/pf-install.sh 看实测诊断"
 fi
 
 echo ""
@@ -110,9 +108,10 @@ for r in tail:
         cy["blocked" if (r.get("Result") or {}).get("IsFiltered") else "passed"]+=1
 print("  最近 2000 条 DNS 客户端:", dict(clients))
 print("  字节系查询:", dict(cy))
-lan=[c for c in clients if c and c.startswith("192.168.")]
-if lan:
-    print("  ✓ 有局域网设备（%s）直接用 AdGuard 做 DNS" % ",".join(lan))
+# 容器自身是 172.20.0.x；其余（192.168.x / 172.16.x 共享网络 / 10.x）都算外部设备
+external=[c for c in clients if c and not c.startswith("172.20.0.") and c not in ("127.0.0.1","::1")]
+if external:
+    print("  ✓ 有真实设备（%s）直接把 AdGuard 当 DNS 用" % ",".join(external))
 else:
     print("  ! 只有容器在用 AdGuard：手机裸 DNS 没走这里（QUIC/HTTPDNS 会旁路，见 docs/analysis-2026-11-14.md）")
 PY

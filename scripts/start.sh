@@ -55,15 +55,29 @@ for _ in $(seq 1 20); do
 done
 if [[ $MP_READY -eq 1 ]]; then ok "mitmproxy 代理可用"; else bad "mitmproxy 20s 内未就绪（看 docker compose logs mitmproxy）"; fi
 
-echo "[4/4] 加载 pf 端口转发（en0:53 -> 127.0.0.1:8053）..."
+echo "[4/4] 加载 pf 端口转发（en0:53 -> 8053）..."
+IP="$(lan_ip)"
 if [[ $USE_PF -eq 0 ]]; then
     warn "已跳过（--no-pf）：此时手机必须把 DNS 指到 8053 端口"
 elif pf_live; then
     ok "pf 转发已在生效"
-elif sudo_ready || pf_load; then
-    if pf_live; then ok "pf 转发已加载并生效"; else bad "pf 已加载但局域网 53 仍不通（检查 pf/adguard.anchor）"; fi
+elif ! pf_referenced; then
+    # 2026-12-08：这是"pf 已加载但 53 仍不通"的真正原因
+    bad "/etc/pf.conf 里没有 adguard 的 anchor 引用 → 规则是死的，53 永不转发"
+    echo "         一次性修复（需输入密码，之后重启也有效）："
+    echo "           sudo ./scripts/pf-install.sh"
+    echo "         临时替代：手机把 DNS 指向 ${IP:-<局域网IP>}:8053（iOS 不支持自定义端口则不可用）"
 else
-    bad "无法加载 pf（sudo 未通过）→ 手机 DNS 会全部超时"
+    pf_load
+    rc=$?
+    if [[ $rc -eq 0 ]] && pf_live; then
+        ok "pf 转发已加载并生效"
+    elif [[ $rc -eq 1 ]]; then
+        bad "pf 加载失败（sudo 未通过或 pfctl 报错）→ 手机 DNS 会全部超时"
+        echo "         执行： sudo ./scripts/pf-install.sh"
+    else
+        bad "pf 已加载但局域网 53 仍不通 → 执行 sudo ./scripts/pf-install.sh 查看实测诊断"
+    fi
 fi
 
 IP="$(lan_ip)"
@@ -72,8 +86,8 @@ echo "========================================"
 echo " 手机端要填的地址（IP 变了就必须改手机）"
 echo "========================================"
 echo "  局域网 IP        : ${IP:-(未取到)}"
-echo "  DNS（推荐 53 口） : ${IP}   （经 pf 转发到 AdGuardHome）"
-echo "  DNS（备用 8053）  : ${IP}:8053"
+echo "  DNS（手机填这个） : ${IP}   （标准 53 口，经 pf 转发到 AdGuardHome）"
+echo "  本机调试 DNS     : 127.0.0.1:8053   （仅本机；别让手机填这个）"
 echo "  HTTP 代理        : ${IP}:8082"
 echo "  AdGuardHome Web  : http://localhost:3001"
 echo "  mitmproxy Web    : http://localhost:8081"

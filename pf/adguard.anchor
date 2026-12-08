@@ -1,12 +1,28 @@
 # =============================================================================
-# pf 端口转发规则：将局域网设备发往 Mac:53 的 DNS 请求转发到 AdGuardHome(8053)
-# 保留 mDNSResponder，确保 Bonjour/AirDrop/AirPlay 正常工作
+# pf 端口转发规则：局域网设备 -> Mac:53 -> AdGuardHome:8053
+# 保留 mDNSResponder，Bonjour/AirDrop/AirPlay 正常
 #
-# 注意：macOS pf 对 lo0(本地回环)的 rdr 不可靠，
-#       因此 Mac 自身使用公共 DNS(223.5.5.5)，不经过 AdGuardHome。
-#       仅对局域网外部设备(en0)做端口转发。
+# ⚠️ 生效前提（2026-12-08 修正）：
+#   本文件只是 anchor 内容，/etc/pf.conf 里必须有引用才会被评估：
+#       rdr-anchor "adguard" / anchor "adguard" / load anchor ...
+#   用 ./scripts/pf-install.sh 安装（会写 /etc/pf.conf，重启仍有效）。
+#
+# 为什么同时要 lo0 规则：
+#   本机访问「自己的局域网 IP」时，内核走 lo0 而不是 en0。
+#   只有 en0 规则的话，`dig @192.168.0.136 -p 53` 永远超时 —— 自检没法做，
+#   某些 App 用该 IP 当 DNS 时也会绕开。加上 lo0 两条即可。
+#   注意这不影响 Mac 自己的正常 DNS（那是发给 223.5.5.5，目标不是 (en0)，
+#   不会命中本规则，也不会让 AdGuard 的上游查询回环）。
+#
+# 为什么重定向目标用 (en0) 而不是 127.0.0.1：
+#   跨接口重定向到 loopback，macOS 回包源地址是 127.0.0.1，局域网客户端不认。
+#   改成重定向到本机 en0 的 8053 端口，命中 Docker 发布在 0.0.0.0:8053 的监听。
 # =============================================================================
 
-# 局域网设备 -> Mac:53 -> AdGuardHome:8053
-rdr pass on en0 proto udp from any to (en0) port 53 -> 127.0.0.1 port 8053
-rdr pass on en0 proto tcp from any to (en0) port 53 -> 127.0.0.1 port 8053
+# 局域网设备 -> Mac:53 -> AdGuardHome:8053（只换端口，地址不变）
+rdr pass on en0 inet proto udp from any to (en0) port 53 -> (en0) port 8053
+rdr pass on en0 inet proto tcp from any to (en0) port 53 -> (en0) port 8053
+
+# 本机访问自己的局域网 IP（走 lo0）-> 同样转发，便于自检与本地 App 使用
+rdr pass on lo0 inet proto udp from any to (en0) port 53 -> (en0) port 8053
+rdr pass on lo0 inet proto tcp from any to (en0) port 53 -> (en0) port 8053

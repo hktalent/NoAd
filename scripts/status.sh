@@ -42,7 +42,7 @@ BLOCKED_LOG="$PROJECT_DIR/mitmproxy/certs/blocked.log"
 if [[ -f "$BLOCKED_LOG" ]]; then
     tail -10 "$BLOCKED_LOG"
 else
-    echo "  暂无（$BLOCKED_LOG）"
+    echo "  暂无（${BLOCKED_LOG}）"
 fi
 
 echo ""

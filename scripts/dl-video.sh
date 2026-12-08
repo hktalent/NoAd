@@ -58,7 +58,7 @@ if command -v adb >/dev/null 2>&1 && adb get-state >/dev/null 2>&1; then
 fi
 
 if [[ ! -s "$LOCAL_LOG" ]]; then
-    echo "没有 $LOCAL_LOG。先在 Android 上跑 capture-video-url.js，或用 $0 <url> 直接下载。"
+    echo "没有 ${LOCAL_LOG}。先在 Android 上跑 capture-video-url.js，或用 ${0} <url> 直接下载。"
     exit 1
 fi
 

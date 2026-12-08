@@ -60,8 +60,23 @@ sudo_ready() {
 }
 
 # 加载 pf 锚点（53 -> 8053）
+#
+# 2026-12-08 修正：旧版只 `pfctl -a adguard -f`，但 /etc/pf.conf 里没有
+# `rdr-anchor "adguard"` 引用，规则是死规则 —— 命令返回成功、53 却永不转发。
+# 现在先检查引用是否存在，不存在就直接返回 2 并提示装 pf-install.sh。
+PF_CONF_PATH="${PF_CONF_PATH:-/etc/pf.conf}"
+
+pf_referenced() {
+    [[ -r "$PF_CONF_PATH" ]] || return 1
+    grep -qE '^[[:space:]]*rdr-anchor[[:space:]]+"adguard"' "$PF_CONF_PATH"
+}
+
 pf_load() {
-    sudo pfctl -a "$ANCHOR_NAME" -f "$ANCHOR_FILE" >/dev/null 2>&1 || return 1
+    if ! pf_referenced; then
+        return 2
+    fi
+    sudo pfctl -f "$PF_CONF_PATH" >/dev/null 2>&1 || \
+        sudo pfctl -a "$ANCHOR_NAME" -f "$ANCHOR_FILE" >/dev/null 2>&1 || return 1
     sudo pfctl -e >/dev/null 2>&1 || true
     return 0
 }

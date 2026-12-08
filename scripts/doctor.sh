@@ -53,7 +53,7 @@ PLAY_CRITICAL="frontier100-toutiao-lf.fqnovel.com gecko5-lq.zijieapi.com tnc0-al
 PLAY_BAD=0
 for h in $PLAY_CRITICAL; do
     if dig +short +time=2 +tries=1 @127.0.0.1 -p 8053 "$h" A 2>/dev/null | grep -q '0\.0\.0\.0'; then
-        fail "播放关键域名被拦截: $h（转圈原因，python3 scripts/policy.py stable 可放行）"
+        fail "播放关键域名被拦截: ${h}（转圈原因，python3 scripts/policy.py stable 可放行）"
         PLAY_BAD=1
     fi
 done
@@ -74,17 +74,34 @@ if [[ -z "$IP" ]]; then
 else
     ok "局域网 IP = $IP"
     if pf_live; then
-        ok "packet filter 转发生效：$IP:53 -> 127.0.0.1:8053"
-    else
-        if sudo_ready; then
-            warn "pf 锚点未生效，尝试自动加载 ..."
-            if pf_load && pf_live; then ok "已自动加载并生效"; else fail "pf 加载失败，手机 DNS($IP:53) 会全部超时"; fi
+        ok "packet filter 转发生效：$IP:53 -> 8053"
+    elif ! pf_referenced; then
+        fail "/etc/pf.conf 未引用 adguard anchor —— 规则是死的，53 永不转发"
+        echo "         这是 2026-12-08 定位到的真正根因；修复："
+        echo "           sudo $PROJECT_DIR/scripts/pf-install.sh"
+    elif sudo_ready; then
+        warn "pf 锚点未生效，尝试自动加载 ..."
+        if pf_load && pf_live; then
+            ok "已自动加载并生效"
         else
-            fail "pf 锚点未生效且无免密 sudo —— 手机把 DNS 指向 $IP 时会全部超时（这就是'服务不可用'）"
-            echo "         修复: sudo pfctl -a adguard -f $ANCHOR_FILE && sudo pfctl -e"
+            fail "pf 加载失败，手机 DNS($IP:53) 会全部超时"
+            echo "         诊断： sudo $PROJECT_DIR/scripts/pf-install.sh"
         fi
+    else
+        fail "pf 未生效且无免密 sudo —— 手机把 DNS 指向 $IP 时会全部超时"
+        echo "         修复： sudo $PROJECT_DIR/scripts/pf-install.sh"
     fi
-    if dns_ok "$IP" 8053; then ok "$IP:8053 可直连（手机也可用 8053 端口）"; else fail "$IP:8053 不通（应用防火墙拦了 Docker？）"; fi
+    # 8053 是给本机调试用的（127.0.0.1:8053）。从局域网 IP 访问 8053 在部分 macOS
+    # 版本上会被 docker-proxy 的 IPv6 通配监听吃掉（TCP 能建连但不回包），
+    # 这**不影响手机**——手机走的是标准 53 端口转发。所以这里降级为提示，不算阻塞。
+    if dns_ok 127.0.0.1 8053; then
+        ok "本机 127.0.0.1:8053 可直连（调试/容器用）"
+    else
+        fail "127.0.0.1:8053 不通（AdGuardHome 没起或端口没发布）"
+    fi
+    if ! dns_ok "$IP" 8053; then
+        warn "$IP:8053 直连不通（docker-proxy 对非 53 端口的已知限制）；手机请用 53 口，不受影响"
+    fi
 fi
 
 echo ""
@@ -93,7 +110,7 @@ if [[ -n "$IP" ]]; then
     if [[ -f "$LAST_IP_FILE" ]]; then
         prev="$(cat "$LAST_IP_FILE")"
         if [[ "$prev" != "$IP" ]]; then
-            warn "IP 变了：上次 $prev → 现在 $IP，手机里的 DNS/代理必须同步改"
+            warn "IP 变了：上次 ${prev} → 现在 ${IP}，手机里的 DNS/代理必须同步改"
             FAILS=$((FAILS+1))
         else
             ok "IP 未变化($IP)"
