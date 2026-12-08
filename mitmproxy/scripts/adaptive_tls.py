@@ -159,6 +159,17 @@ class AdaptiveTLS:
             data.ignore_connection = True
             return
 
+        # 1.5) 安全优先模式（默认）：全部透传，只保留 CONNECT 阶段的遥测硬拦。
+        #   为什么默认全透传：字节系几乎所有业务/广告域名都启用了证书固定，
+        #   一旦尝试解密，App 侧握手就会失败（日志里 tls_failed_client 刷屏），
+        #   红果会把这当成"网络异常"，表现就是视频打不开、一直转圈。
+        #   真正的主力拦截是 DNS 层（AdGuardHome），本层只做"不添乱"。
+        #   想恢复"按域名尝试解密 → 自动学习固定"的实验模式：
+        #       docker-compose.yml 里给 mitmproxy 加 ADG_DECRYPT=1
+        if os.environ.get("ADG_DECRYPT", "0") != "1":
+            data.ignore_connection = True
+            return
+
         # 2) 内容/系统域名 -> 透传
         for rex in self.rules:
             if rex.search(host):

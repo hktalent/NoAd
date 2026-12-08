@@ -74,6 +74,20 @@ services:
       - block_global=false
       - --set
       - ssl_insecure=true
+      # 关键：延迟建立上游连接。
+      # 广告域名的 DNS 已被 AdGuardHome 沉洞成 0.0.0.0，mitmproxy 如果在 CONNECT
+      # 阶段就去连上游，会直接 502 —— App 看到的仍是"连接失败"，于是判定
+      # "广告资源加载失败→整段播放失败"（红果就是这样打不开视频的）。
+      # 改成 lazy 之后，CONNECT 不再连上游，request 钩子可以凭空合成
+      # 204 / 1x1 图 直接返回，App 认为"广告正常但为空"，正片照常播。
+      - --set
+      - connection_strategy=lazy
+      # 不去上游取证书再签发。原因：广告域名的 DNS 被沉洞成 0.0.0.0，
+      # 取不到上游证书时 mitmproxy 会直接掐断握手（curl 报 SSL_ERROR_SYSCALL），
+      # App 依旧认为"连接失败"。关掉之后一律用 mitmproxy 自己的 CA 现签，
+      # 握手能完成，request 钩子才有机会返回 204 / 1x1 图。
+      - --set
+      - upstream_cert=false
       - --set
       - web_password=mitmproxy
       # 只保留"绝对不能解密"的兜底域名（内网地址 + 苹果系统域名）。

@@ -15,7 +15,15 @@
 > 完整分析见 [`docs/analysis-2026-11-14.md`](docs/analysis-2026-11-14.md)，
 > 一条命令自检：`./scripts/verify.sh`。
 >
-> ⚠️ **2026-12-08 补修**：pf 转发这条路**从建立起就没生效过** ——
+> ⚠️ **2026-12-08 补修（下午）**：崩溃重启后红果"打不开视频"，查出三个原因：
+> ① `block_ads.py` 对所有广告域名返 403 断隧道，App 判定"广告加载失败→播放失败"；
+> ② `adaptive_tls.py` 读已废弃的 `options.verbosity`，每次 TLS 握手都抛异常；
+> ③ AdGuardHome 上游混着 100% 超时的 `223.5.5.5`/`119.29.29.29`（每次卡 20 秒）。
+> 已改为**代理层默认全透传（只硬拒遥测）+ DNS 层主力拦截**，并把手机 DNS
+> 用 pf **强制**掰到 AdGuard（`sudo ./scripts/pf-hijack-dns.sh auto`）。
+> 详见 `docs/analysis-2026-11-14.md` 第十节。
+>
+> ⚠️ **2026-12-08 补修（上午）**：pf 转发这条路**从建立起就没生效过** ——
 > `/etc/pf.conf` 缺 `rdr-anchor "adguard"` 引用（anchor 不被引用 = 规则凭空丢弃，
 > 命令不报错、端口不转发），叠加 rdr 规则位置非法、缺 `lo0` 规则、
 > 重启后 pf 默认 Disabled 三个坑。现在统一用 `sudo ./scripts/pf-install.sh` 安装，

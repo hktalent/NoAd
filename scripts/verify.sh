@@ -66,12 +66,31 @@ for h in "${SAFE_HOSTS[@]}"; do
 done
 
 echo ""
-echo "[4/6] 代理层：CONNECT 阶段是否直接拒绝广告域名"
-conn=$(curl -q -m 8 -s -o /dev/null -w '%{http_connect}' -x http://127.0.0.1:8082 \
-      https://p3-ad-sign.byteimg.com/ 2>/dev/null || true)
-if [[ "$conn" == "403" ]]; then ok "广告域名 CONNECT → 403（代理层独立生效，不依赖 DNS）"; else warn "CONNECT 返回 ${conn:-无响应}（DNS 层若正常仍不影响）"; fi
-out=$(curl -q -m 10 -s -o /dev/null -w '%{http_code}' -x http://127.0.0.1:8082 https://p11.douyinpic.com/ 2>/dev/null || true)
+echo "[4/6] 代理层：遥测硬拒 / 广告域名被拦 / 内容放行"
+CA="$PROJECT_DIR/mitmproxy/certs/mitmproxy-ca-cert.pem"
+# 4a 遥测：CONNECT 阶段就 403（App 对上报失败无感）
+c1=$(curl -q -m 8 -s -o /dev/null -w '%{http_connect}' -x http://127.0.0.1:8082 \
+      https://applog.zijieapi.com/ 2>/dev/null || true)
+if [[ "$c1" == "403" ]]; then
+    ok "遥测域名 CONNECT → 403（硬拦，不依赖 DNS）"
+else
+    warn "遥测域名 CONNECT 返回 ${c1:-无响应}（应为 403）"
+fi
+# 4b 广告域名：期望"拿不到内容"（000/502 = DNS 已沉洞或代理已拒；204 = 软拦空响应）
+c2=$(curl -q -m 10 -s -o /dev/null -w '%{http_code}' -k --cacert "$CA" -x http://127.0.0.1:8082 \
+      https://isaas5-normal-lq.ecombdapi.com/ 2>/dev/null || true)
+case "$c2" in
+    204|200) ok "广告域名被软拦（返回 ${c2} 空响应，App 判定无广告）" ;;
+    000|502|503) ok "广告域名被拦（返回 ${c2}，DNS 已沉洞 / 代理拒连）" ;;
+    *) warn "广告域名返回 ${c2}（未拦截？）" ;;
+esac
+# 4c 内容 CDN：必须能通
+out=$(curl -q -m 10 -s -o /dev/null -w '%{http_code}' -x http://127.0.0.1:8082 \
+      https://p11.douyinpic.com/ 2>/dev/null || true)
 if [[ "$out" =~ ^[2-4] ]]; then ok "内容 CDN 经代理可达（${out}）"; else warn "内容 CDN 经代理异常（${out:-无响应}）"; fi
+# 4d 视频 CDN 解析：必须拿到真实 IP，不能是 0.0.0.0（否则整集播不了）
+v6=$(dig +short +time=3 +tries=1 @127.0.0.1 -p 8053 v3-reading.qznovelvod.com A 2>/dev/null | grep -E '^[0-9]+\.' | head -1)
+if [[ -n "$v6" && "$v6" != "0.0.0.0" ]]; then ok "视频 CDN 正常解析（v3-reading → ${v6}）"; else warn "视频 CDN 解析异常（${v6:-空}）→ 会导致无法播放"; fi
 
 echo ""
 echo "[5/6] pf 端口转发（手机裸 DNS 走 AdGuard 的前提）"
