@@ -65,9 +65,34 @@ if ! dig +short +time=2 +tries=1 @127.0.0.1 -p 8053 p11.douyinpic.com A >/dev/nu
     warn "127.0.0.1:8053 无应答 —— AdGuardHome 可能没起，先 docker compose up -d"
 fi
 
-# --- 1. 安装 anchor 文件 ---------------------------------------------------
+# --- 1. 安装 anchor 文件（基础转发 + 可选"强制 DNS"规则）-------------------
 install -d -m 755 -o root -g wheel /etc/pf.anchors
-install -m 644 -o root -g wheel "$SRC_ANCHOR" "$DST_ANCHOR"
+TMP_ANCHOR="$(mktemp /tmp/adguard-anchor.XXXXXX)"
+cat "$SRC_ANCHOR" >"$TMP_ANCHOR"
+
+# 设备级"强制 DNS"：有些设备（尤其 iOS）改了 DNS 设置后并不会立刻生效，
+# 或干脆被加密 DNS 接管，导致查询根本不发到本机。
+# pf-hijack-dns.sh 会把要强制的设备 IP 写进 .state/hijack-ips，
+# 这里把它们发往任意 DNS 服务器的 53 查询统统掰到 AdGuardHome。
+HIJACK_FILE="$PROJECT_DIR/.state/hijack-ips"
+if [[ -f "$HIJACK_FILE" ]]; then
+    HIJACK_IPS="$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' "$HIJACK_FILE" | tr '\n' ' ')"
+    if [[ -n "${HIJACK_IPS// /}" ]]; then
+        {
+            echo ""
+            echo "# >>> 强制 DNS（由 scripts/pf-hijack-dns.sh 生成，勿手改）>>>"
+            for ip in $HIJACK_IPS; do
+                echo "rdr pass on en0 inet proto udp from $ip to any port 53 -> (en0) port 8053"
+                echo "rdr pass on en0 inet proto tcp from $ip to any port 53 -> (en0) port 8053"
+            done
+            echo "# <<< 强制 DNS <<<"
+        } >>"$TMP_ANCHOR"
+        ok "已追加强制 DNS 规则：$HIJACK_IPS"
+    fi
+fi
+
+install -m 644 -o root -g wheel "$TMP_ANCHOR" "$DST_ANCHOR"
+rm -f "$TMP_ANCHOR"
 ok "anchor 已安装：$DST_ANCHOR"
 
 # --- 2. 写入 /etc/pf.conf 引用（幂等 + 自愈）--------------------------------

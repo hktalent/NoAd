@@ -31,15 +31,14 @@ dns:
   refuse_any: true
   upstream_dns:
     - https://dns.alidns.com/dns-query
-    - 223.5.5.5
-    - 119.29.29.29
+    - https://doh.pub/dns-query
   upstream_dns_file: ""
   bootstrap_dns:
+    - 127.0.0.11
     - 223.5.5.5
-    - 119.29.29.29
   fallback_dns:
-    - 1.1.1.1
-    - 8.8.8.8
+    - https://doh.pub/dns-query
+    - https://dns.alidns.com/dns-query
   upstream_mode: load_balance
   fastest_timeout: 1s
   allowed_clients: []

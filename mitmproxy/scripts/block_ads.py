@@ -118,6 +118,43 @@ AD_HOST_RES = [re.compile(p, re.IGNORECASE) for p in AD_HOST_PATTERNS]
 SAFE_HOST_RES = [re.compile(p, re.IGNORECASE) for p in SAFE_HOST_PATTERNS]
 
 # ---------------------------------------------------------------------------
+# CONNECT 阶段硬拒（403）只给"纯上报/遥测"域名 —— App 对这类失败无感。
+# 广告 API / 广告图片一律软拦（放行隧道 + request 钩子给空响应），
+# 否则红果会把"广告资源加载失败"当成"播放失败"，正片直接进不去。
+# ---------------------------------------------------------------------------
+TRACK_HOST_PATTERNS = [
+    r"^applog\.zijieapi\.com$",
+    r"^rtapplog\.zijieapi\.com$",
+    r"^log\d*-applog[\w-]*\.(fqnovel|zijieapi)\.com$",
+    r"^rtlog\d*-applog[\w-]*\.(fqnovel|zijieapi)\.com$",
+    r"^mon\d*-misc-[\w-]+\.fqnovel\.com$",
+    r"^mon\.zijieapi\.com$",
+    r"^pgltt\.pangolin-sdk-toutiao\.com$",
+    r"^pangolin[\w.]*\.(com|sgsnssdk\.com)$",
+    r"^.*\.(miaozhen|reachmax)\.(com|cn)$",
+    r"^.*\.chinaliftoff\.io$",
+    r"^.*\.app-ads-services\.com$",
+    r"^dig\.bdurl\.net$",
+    r"^ad\.toutiao\.com$",
+]
+TRACK_HOST_RES = [re.compile(p, re.IGNORECASE) for p in TRACK_HOST_PATTERNS]
+
+# 广告图片域名：软拦时返回 1x1 透明 PNG（占位），比 204 更不容易被图片库当成错误
+IMAGE_HOST_RES = [
+    re.compile(r"-ad-sign\.byteimg\.com$", re.IGNORECASE),
+    re.compile(r"\.ecombdimg\.com$", re.IGNORECASE),
+    re.compile(r"^ad[\w-]*\.(douyinpic|byteimg)\.com$", re.IGNORECASE),
+]
+
+# 1x1 透明 PNG
+_PNG_1X1 = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+    "890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082"
+)
+
+HARD_CONNECT = os.environ.get("ADG_HARD_CONNECT", "0") == "1"
+
+# ---------------------------------------------------------------------------
 
 domain_blocklist: set[str] = set()
 url_keywords: list[str] = []          # URL 中包含这些关键词即拦截
@@ -206,6 +243,15 @@ def is_url_blocked(url: str, path: str) -> bool:
 def log_block(flow: http.HTTPFlow, reason: str) -> None:
     try:
         BLOCK_LOG.parent.mkdir(parents=True, exist_ok=True)
+        # 自我限长：超过 20MB 轮转成 .1，避免日志无限膨胀拖慢磁盘
+        try:
+            if BLOCK_LOG.exists() and BLOCK_LOG.stat().st_size > 20 * 1024 * 1024:
+                bak = BLOCK_LOG.with_suffix(BLOCK_LOG.suffix + ".1")
+                if bak.exists():
+                    bak.unlink()
+                BLOCK_LOG.rename(bak)
+        except Exception:
+            pass
         with BLOCK_LOG.open("a", encoding="utf-8") as f:
             f.write(
                 f"{time.strftime('%Y-%m-%d %H:%M:%S')}\t"
@@ -224,26 +270,46 @@ def load(_loader) -> None:
 
 def http_connect(flow: http.HTTPFlow) -> None:
     """
-    CONNECT 阶段直接拒绝广告域名。
+    CONNECT 阶段拒绝 —— 只针对"纯上报/遥测"类域名。
 
-    为什么必须在这里拦：
-      1. 证书固定的域名（字节系全部 pin）在 request 钩子里看不到明文 URL，
-         但 CONNECT 的 host 一定是明文，这里是唯一可靠的拦截点；
-      2. 拦截发生在 TCP 建连之前，比连到 0.0.0.0 再超时快得多，
-         也避免 App 反复重试把电量/流量耗掉；
-      3. 与 DNS 层互为备份 —— AdGuardHome 挂掉时这一层仍然生效。
+    ⚠️ 2026-12-08 重要修正：以前这里对所有广告域名统一返 403 CONNECT，
+    结果把"红果短剧"打成"视频无法播放"。原因：
+
+      App 播放一集之前，会先并行请求广告位（isaas*/ec*/ecombdapi）、
+      广告图片（p*-ad-sign.byteimg.com、p*-item.ecombdimg.com）。
+      这些请求在 CONNECT 阶段被 403 掉 = TCP 直接失败，
+      App 判定"广告资源加载失败 → 整段播放失败"，于是每 30 秒重试一轮，
+      永远进不了正片（日志里能看到同一批域名无限重连）。
+
+      而上报/统计类域名（applog、mon-misc、pangolin、miaozhen…）
+      App 本来就是 fire-and-forget，失败无感，硬拒最省流量。
+
+    软拦截策略（默认）：
+      - 遥测域名 → CONNECT 403（快、省流量）
+      - 广告 API → 放行进 request 钩子，返回空响应（App 认为"没广告"，正常播放）
+      - 广告图片 → 放行进 request 钩子，返回 1x1 透明图（占位、不报错）
+
+    想要回到"全量 403 硬拦"（副作用是可能触发播放失败）：
+      在 compose 里给 mitmproxy 加环境变量 ADG_HARD_CONNECT=1
     """
     maybe_reload()
     host = (flow.request.pretty_host or "").lower()
     if not host:
         return
-    if is_ad_host(host):
-        log_block(flow, f"CONNECT:{host}")
+    if not is_ad_host(host):
+        return
+
+    if HARD_CONNECT or any(r.search(host) for r in TRACK_HOST_RES):
+        log_block(flow, f"CONNECT-403:{host}")
         flow.response = http.Response.make(
             403,
             b"blocked",
             {"Content-Type": "text/plain", "Connection": "close"},
         )
+        return
+
+    # 软拦：只记一笔，隧道照常建立，由 request 钩子给"空响应"
+    log_block(flow, f"CONNECT-soft:{host}")
 
 
 def request(flow: http.HTTPFlow) -> None:
@@ -256,6 +322,16 @@ def request(flow: http.HTTPFlow) -> None:
 
     # 1. 广告域名（正则 + 规则文件）
     if is_ad_host(host):
+        # 广告图片 → 返回 1x1 透明图；其余 → 204/空 JSON。
+        # 目的：让 App 认为"广告资源正常但没有内容"，避免它把加载失败当成播放失败。
+        if any(r.search(host) for r in IMAGE_HOST_RES):
+            log_block(flow, f"DOMAIN-IMG:{host}")
+            flow.response = http.Response.make(
+                200,
+                _PNG_1X1,
+                {"Content-Type": "image/png", "Content-Length": str(len(_PNG_1X1))},
+            )
+            return
         log_block(flow, f"DOMAIN:{host}")
         flow.response = http.Response.make(
             204,  # No Content —— 客户端认为加载成功但内容为空，不易触发重试

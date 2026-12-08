@@ -170,7 +170,10 @@ class AdaptiveTLS:
         #    tls_failed_client 会把失败次数累加，达到阈值后自动降级为透传。
         st = self.stats.setdefault(host, [0, 0])
         st[0] += 1
-        if ctx.options.verbosity > 1:
+        # 注意：新版 mitmproxy 已经删掉 options.verbosity，直接读会抛
+        # AttributeError("No such option: verbosity")，导致这个钩子每次
+        # TLS 握手都报 Addon error（日志里刷屏，且掩盖真正的故障）。
+        if os.environ.get("ADG_DEBUG") == "1":
             _log(f"DECRYPT {host} (attempt={st[0]} fail={st[1]})")
 
     def tls_failed_client(self, data) -> None:

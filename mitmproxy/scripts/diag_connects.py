@@ -10,9 +10,22 @@ from mitmproxy import http, ctx
 LOG = Path("/home/mitmproxy/.mitmproxy/diag.log")
 
 
+LOG_MAX_BYTES = 20 * 1024 * 1024   # 单个日志上限 20MB，超出就轮转一份 .1
+
+
 def _log(msg: str) -> None:
     try:
         LOG.parent.mkdir(parents=True, exist_ok=True)
+        # 这个文件涨得很快（每条 CONNECT 一行，一天能到 150MB），必须自我限长，
+        # 否则会把磁盘拖满、也会让 tail/grep 变得很慢。
+        try:
+            if LOG.exists() and LOG.stat().st_size > LOG_MAX_BYTES:
+                bak = LOG.with_suffix(LOG.suffix + ".1")
+                if bak.exists():
+                    bak.unlink()
+                LOG.rename(bak)
+        except Exception:
+            pass
         with LOG.open("a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%H:%M:%S')} {msg}\n")
     except Exception:
