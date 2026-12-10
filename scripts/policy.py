@@ -93,9 +93,8 @@ AD_BLOCK = [
     "||*.miaozhen.com^",        # 秒针广告监测
     "||*.tanx.com^",            # 阿里 TanX 广告交易
     "||*.reachmax.cn^",
-    # 直播/带货广告链路（红果是短剧 App，本身没有直播；实测这几个域名在被放行）
+    # 直播/带货广告链路
     "||webcast*.amemv.com^",
-    "||webcast*-open-*.douyin.com^",
     "||*-webcast-gr-sourcecdn.bytegecko.com^",
     "||wmzfylgdsz.com^",
     "||market.wsskj520.cn^",
@@ -183,9 +182,13 @@ COMMON_ALLOW = [
 # 实验性拦截：疑似"广告卡片专用"的素材 CDN
 #   p*-webcast.douyinpic.com  直播/带货卡片素材（红果本身没有直播，若误伤会体现在封面上）
 #   p*-clab.byteimg.com       创意实验室（广告创意素材）
+#   webcast*-open-*.douyin.com  字节统一播放器的 open 接口。2026-12-10 从硬封降到这里：
+#     它在 stable 档被误伤时，红果表现是"点了播放一直转圈 / 提示网络异常"，
+#     而不是少一张封面 —— 风险太高，只在实验档里试。
 EXPERIMENT = [
     "||p*-webcast.douyinpic.com^",
     "||p*-clab.byteimg.com^",
+    "||webcast*-open-*.douyin.com^",
 ]
 
 POLICIES = {

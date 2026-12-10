@@ -138,7 +138,7 @@ filters:
     id: 1793959749
 whitelist_filters: []
 user_rules:
-  - '! policy = stable-exp（scripts/policy.py 生成，改规则请改脚本）'
+  - '! policy = stable（scripts/policy.py 生成，改规则请改脚本）'
   - '! ---- 基础设施白名单（不放行会转圈）----'
   - '@@||frontier100-toutiao-*.fqnovel.com^'
   - '@@||tnc*.zijieapi.com^'
@@ -183,13 +183,9 @@ user_rules:
   - '||*.tanx.com^'
   - '||*.reachmax.cn^'
   - '||webcast*.amemv.com^'
-  - '||webcast*-open-*.douyin.com^'
   - '||*-webcast-gr-sourcecdn.bytegecko.com^'
   - '||wmzfylgdsz.com^'
   - '||market.wsskj520.cn^'
-  - '! ---- 实验性：广告卡片专用素材 CDN（stable-exp 档）----'
-  - '||p*-webcast.douyinpic.com^'
-  - '||p*-clab.byteimg.com^'
   - '! ---- 第三方 App 推广（爱聊等）----'
   - '||iliao.com^'
   - '||ailiao.mobi^'

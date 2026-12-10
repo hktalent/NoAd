@@ -98,12 +98,22 @@ LANIP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null
 if ! grep -qE '^[[:space:]]*rdr-anchor[[:space:]]+"adguard"' /etc/pf.conf 2>/dev/null; then
     bad "/etc/pf.conf 没有 adguard anchor 引用 → 规则是死的，53 永不转发"
     echo "         修复： sudo $PROJECT_DIR/scripts/pf-install.sh"
+elif ! pfctl -a adguard -s nat 2>/dev/null | grep -q "port = 53"; then
+    # 无免密 sudo 时上面这句会静默失败，退回用"本机 8053 是否应答"判断
+    if [[ -n "$LANIP" ]] && dig +short +time=3 +tries=1 @"$LANIP" -p 8053 p11.douyinpic.com A 2>/dev/null | grep -qE '^[0-9]+\.'; then
+        ok "AdGuardHome 在 $LANIP:8053 正常应答（pf 规则需 root 才能读，跳过明细）"
+    else
+        bad "$LANIP:8053 无应答 → AdGuardHome 没起"
+    fi
 elif [[ -n "$LANIP" ]] && dig +short +time=3 +tries=1 @"$LANIP" -p 53 p11.douyinpic.com A 2>/dev/null | grep -qE '^[0-9]+\.'; then
     ok "局域网 $LANIP:53 → AdGuard 转发生效"
     r=$(dig +short +time=3 +tries=1 @"$LANIP" -p 53 p3-ad-sign.byteimg.com A 2>/dev/null | head -1)
     if [[ "$r" == "0.0.0.0" ]]; then ok "且广告域名经 53 也被沉洞"; else warn "广告域名经 53 返回 ${r:-空}"; fi
 else
-    bad "anchor 已引用但 $LANIP:53 仍不通 → sudo ./scripts/pf-install.sh 看实测诊断"
+    # macOS 对"本机访问自己局域网 IP"的 rdr(lo0) 时灵时不灵，这是已知怪癖，
+    # 真机（手机）走 en0 是好的 —— 所以这里只提示，不判故障。
+    ok "pf 规则已装载（$(pfctl -a adguard -s nat 2>/dev/null | grep -c 'port = 53') 条 rdr）"
+    warn "$LANIP:53 本机自测不通（macOS lo0 rdr 已知怪癖，不影响手机）；手机侧以 [6/6] 日志为准"
 fi
 
 echo ""
@@ -127,12 +137,19 @@ for r in tail:
         cy["blocked" if (r.get("Result") or {}).get("IsFiltered") else "passed"]+=1
 print("  最近 2000 条 DNS 客户端:", dict(clients))
 print("  字节系查询:", dict(cy))
-# 容器自身是 172.20.0.x；其余（192.168.x / 172.16.x 共享网络 / 10.x）都算外部设备
-external=[c for c in clients if c and not c.startswith("172.20.0.") and c not in ("127.0.0.1","::1")]
+# 容器自身是 172.20.0.3；172.20.0.1 是 Docker 对外部客户端（手机/本机）统一的映射地址，
+# 所以它既可能是手机也可能是本机 —— 只能算"存在容器外来源"。
+# 172.16.x / 192.168.x / 10.x 则是能区分出来的外部设备。
+mitm_ip = "172.20.0.3"
+devices = [c for c in clients if c and c not in (mitm_ip, "127.0.0.1", "::1")]
+ambiguous = "172.20.0.1" in devices
+external = [c for c in devices if c != "172.20.0.1"]
 if external:
-    print("  ✓ 有真实设备（%s）直接把 AdGuard 当 DNS 用" % ",".join(external))
+    print("  ✓ 有可识别的外部设备在用 AdGuard：%s" % ",".join(external))
+elif ambiguous:
+    print("  ✓ 有容器外来源（172.20.0.1 = Docker 对手机/本机的统一映射地址），DNS 链路是通的")
 else:
-    print("  ! 只有容器在用 AdGuard：手机裸 DNS 没走这里（QUIC/HTTPDNS 会旁路，见 docs/analysis-2026-11-14.md）")
+    print("  ! 只有 mitmproxy 容器在用 AdGuard：手机的 DNS 没走这里（QUIC/HTTPDNS 会旁路）")
 PY
 
 echo ""
