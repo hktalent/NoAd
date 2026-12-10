@@ -1,0 +1,128 @@
+# =============================================================================
+# AdGuardHome + mitmproxy 广告过滤方案（方案 C：DNS + HTTPS 中间人代理）
+# 用途：过滤网络广告，重点拦截"红果短剧"等 App 内广告
+# =============================================================================
+
+services:
+  # ---------------------------------------------------------------------------
+  # AdGuardHome —— DNS 层广告过滤
+  # Web UI: http://localhost:3000
+  # DNS 端口: 53 (UDP/TCP)
+  # ---------------------------------------------------------------------------
+  adguardhome:
+    image: adguard/adguardhome:latest
+    container_name: adguardhome
+    restart: unless-stopped
+    ports:
+      # DNS —— mDNSResponder 保留 53 端口（Bonjour/AirDrop 正常），
+      # AdGuardHome 使用 8053，通过 pf 将局域网 53 端口请求转发到 8053
+      - "8053:53/tcp"
+      - "8053:53/udp"
+      # Web UI —— 3000 被 Docker 占用，改用 3001
+      - "3001:3000/tcp"
+    volumes:
+      - ./adguard/work:/opt/adguardhome/work
+      - ./adguard/conf:/opt/adguardhome/conf
+    networks:
+      ad-net:
+        ipv4_address: 172.20.0.2
+
+  # ---------------------------------------------------------------------------
+  # mitmproxy —— HTTPS 中间人代理，拦截 App 内广告请求
+  # 代理端口: 8080
+  # Web UI: http://localhost:8081 (mitmweb)
+  # ---------------------------------------------------------------------------
+  mitmproxy:
+    image: mitmproxy/mitmproxy:latest
+    container_name: mitmproxy
+    restart: unless-stopped
+    depends_on:
+      - adguardhome
+    ports:
+      # 代理端口 —— 8080 被 Docker 占用，改用 8082
+      - "8082:8080"
+      # mitmweb Web UI —— 8081 空闲，保持
+      - "8081:8081"
+    environment:
+      # 让容器内进程使用 AdGuardHome 作为 DNS，确保代理出流量也走广告过滤
+      - DNS_SERVER=adguardhome
+    # 关键：mitmproxy 的 DNS 必须指向 AdGuardHome。
+    # 手机走代理时，域名解析发生在 mitmproxy 容器内；
+    # 若用公共 DNS，广告域名（ad.toutiao.com 等）会绕过 DNS 层拦截，导致广告漏网。
+    dns:
+      # 只能留 AdGuardHome 一个。之前还挂了 223.5.5.5 / 119.29.29.29，
+      # 而容器出站 UDP 53 是 100% i/o timeout —— Go resolver 会挨个试，
+      # 并发一高就大批 "Temporary failure in name resolution"，播放 CDN 直接挂。
+      - 172.20.0.2
+    volumes:
+      - ./mitmproxy/scripts:/home/mitmproxy/scripts:ro
+      - ./mitmproxy/rules:/home/mitmproxy/rules:ro
+      - ./mitmproxy/certs:/home/mitmproxy/.mitmproxy
+      # 视频落盘目录（save_video.py 输出：视频文件 + index.tsv 索引）
+      - ./captures:/home/mitmproxy/captures
+    # 使用 mitmweb 运行自定义拦截脚本，同时提供 Web UI 查看流量
+    command:
+      - mitmweb
+      - --listen-host
+      - "0.0.0.0"
+      - --listen-port
+      - "8080"
+      - --web-host
+      - "0.0.0.0"
+      - --web-port
+      - "8081"
+      - --set
+      - block_global=false
+      - --set
+      - ssl_insecure=true
+      # 关键：延迟建立上游连接。
+      # 广告域名的 DNS 已被 AdGuardHome 沉洞成 0.0.0.0，mitmproxy 如果在 CONNECT
+      # 阶段就去连上游，会直接 502 —— App 看到的仍是"连接失败"，于是判定
+      # "广告资源加载失败→整段播放失败"（红果就是这样打不开视频的）。
+      # 改成 lazy 之后，CONNECT 不再连上游，request 钩子可以凭空合成
+      # 204 / 1x1 图 直接返回，App 认为"广告正常但为空"，正片照常播。
+      - --set
+      - connection_strategy=lazy
+      # 不去上游取证书再签发。原因：广告域名的 DNS 被沉洞成 0.0.0.0，
+      # 取不到上游证书时 mitmproxy 会直接掐断握手（curl 报 SSL_ERROR_SYSCALL），
+      # App 依旧认为"连接失败"。关掉之后一律用 mitmproxy 自己的 CA 现签，
+      # 握手能完成，request 钩子才有机会返回 204 / 1x1 图。
+      - --set
+      - upstream_cert=false
+      - --set
+      - web_password=mitmproxy
+      # 只保留"绝对不能解密"的兜底域名（内网地址 + 苹果系统域名）。
+      # 字节系域名不再整段透传 —— 改由 scripts/adaptive_tls.py 按域名逐个决策：
+      #   内容/CDN（douyinvod、byteimg、douyinpic、fqnovelpic ...）透传，保证能播放；
+      #   业务/广告 API（snssdk、zijieapi、fqnovel api、toutiao ...）尝试解密，
+      #   从而能按 URL 和响应内容拦广告；某域名真启用 SSL Pinning 时，
+      #   adaptive_tls.py 会检测到"客户端拒绝证书"并自动降级为透传（落盘 pinned-hosts.txt）。
+      - --ignore-hosts
+      - "10\\.\\d+\\.\\d+\\.\\d+|172\\.(1[6-9]|2[0-9]|3[01])\\.\\d+\\.\\d+|192\\.168\\.\\d+\\.\\d+|127\\.\\d+\\.\\d+\\.\\d+|localhost|\\.local|apple\\.com|icloud\\.com|icloud-content\\.com|mzstatic\\.com"
+      # 自适应解密策略（透传名单见 rules/passthrough-hosts.txt）
+      - -s
+      - /home/mitmproxy/scripts/adaptive_tls.py
+      - -s
+      - /home/mitmproxy/scripts/block_ads.py
+      # 记录被解密的字节系请求 URL，用于定位广告接口
+      - -s
+      - /home/mitmproxy/scripts/log_urls.py
+      # 诊断：记录进入代理的每个请求，定位"自连接回环"触发源（只日志不改流量）
+      - -s
+      - /home/mitmproxy/scripts/diag_connects.py
+      # 自动保存被解密的视频，并把「URL / 文件名」写进 captures/videos/index.tsv
+      - -s
+      - /home/mitmproxy/scripts/save_video.py
+    networks:
+      ad-net:
+        # 必须固定：不固定时 Docker 会先给它 172.20.0.2（本该属于 AdGuardHome 的静态地址），
+        # 导致 AdGuardHome 启动报 "failed to set up container networking: Address already in use"，
+        # 表现就是 DNS 层整体消失、广告域名全部正常解析。
+        ipv4_address: 172.20.0.3
+
+networks:
+  ad-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16

@@ -28,14 +28,14 @@ echo " $(date '+%Y-%m-%d %H:%M:%S')"
 echo "=========================================="
 
 echo ""
-echo "[1/6] 容器"
+echo "[1/7] 容器"
 for c in adguardhome mitmproxy; do
     st=$(docker ps --format '{{.Names}} {{.Status}}' 2>/dev/null | awk -v c="$c" '$1==c{print $2" "$3" "$4}')
     if [[ -n "$st" ]]; then ok "$c: $st"; else bad "$c 未运行 → docker compose up -d"; fi
 done
 
 echo ""
-echo "[2/6] DNS 层：广告专属域名是否沉洞（返回 0.0.0.0）"
+echo "[2/7] DNS 层：广告专属域名是否沉洞（返回 0.0.0.0）"
 AD_HOSTS=(
     ads3-normal-lq.zijieapi.com
     ads5-normal-lq.zijieapi.com
@@ -52,7 +52,7 @@ for h in "${AD_HOSTS[@]}"; do
 done
 
 echo ""
-echo "[3/6] DNS 层：内容域名必须正常（不能误杀）"
+echo "[3/7] DNS 层：内容域名必须正常（不能误杀）"
 SAFE_HOSTS=(
     api5-normal-lq.fqnovel.com
     p11.douyinpic.com
@@ -66,7 +66,7 @@ for h in "${SAFE_HOSTS[@]}"; do
 done
 
 echo ""
-echo "[4/6] 代理层：遥测硬拒 / 广告域名被拦 / 内容放行"
+echo "[4/7] 代理层：遥测硬拒 / 广告域名被拦 / 内容放行"
 CA="$PROJECT_DIR/mitmproxy/certs/mitmproxy-ca-cert.pem"
 # 4a 遥测：CONNECT 阶段就 403（App 对上报失败无感）
 c1=$(curl -q -m 8 -s -o /dev/null -w '%{http_connect}' -x http://127.0.0.1:8082 \
@@ -93,17 +93,17 @@ v6=$(dig +short +time=3 +tries=1 @127.0.0.1 -p 8053 v3-reading.qznovelvod.com A 
 if [[ -n "$v6" && "$v6" != "0.0.0.0" ]]; then ok "视频 CDN 正常解析（v3-reading → ${v6}）"; else warn "视频 CDN 解析异常（${v6:-空}）→ 会导致无法播放"; fi
 
 echo ""
-echo "[5/6] pf 端口转发（手机裸 DNS 走 AdGuard 的前提）"
+echo "[5/7] pf 端口转发（手机裸 DNS 走 AdGuard 的前提）"
 LANIP=$(ipconfig getifaddr en0 2>/dev/null || ipconfig getifaddr en1 2>/dev/null || true)
 if ! grep -qE '^[[:space:]]*rdr-anchor[[:space:]]+"adguard"' /etc/pf.conf 2>/dev/null; then
     bad "/etc/pf.conf 没有 adguard anchor 引用 → 规则是死的，53 永不转发"
     echo "         修复： sudo $PROJECT_DIR/scripts/pf-install.sh"
 elif ! pfctl -a adguard -s nat 2>/dev/null | grep -q "port = 53"; then
     # 无免密 sudo 时上面这句会静默失败，退回用"本机 8053 是否应答"判断
-    if [[ -n "$LANIP" ]] && dig +short +time=3 +tries=1 @"$LANIP" -p 8053 p11.douyinpic.com A 2>/dev/null | grep -qE '^[0-9]+\.'; then
-        ok "AdGuardHome 在 $LANIP:8053 正常应答（pf 规则需 root 才能读，跳过明细）"
+    if dig +short +time=3 +tries=1 @127.0.0.1 -p 8053 p11.douyinpic.com A 2>/dev/null | grep -qE '^[0-9]+\.'; then
+        ok "AdGuardHome 在 :8053 正常应答（pf 规则需 root 才能读，跳过明细）"
     else
-        bad "$LANIP:8053 无应答 → AdGuardHome 没起"
+        bad "127.0.0.1:8053 无应答 → AdGuardHome 没起"
     fi
 elif [[ -n "$LANIP" ]] && dig +short +time=3 +tries=1 @"$LANIP" -p 53 p11.douyinpic.com A 2>/dev/null | grep -qE '^[0-9]+\.'; then
     ok "局域网 $LANIP:53 → AdGuard 转发生效"
@@ -117,7 +117,32 @@ else
 fi
 
 echo ""
-echo "[6/6] 手机是否真的在这套链路里（看 DNS 日志的客户端 IP）"
+echo "[6/7] 代理侧 DNS 健康度（并发解析失败会让红果播不动）"
+# 2026-12-10：mitmproxy 容器 dns 里挂了 223.5.5.5/119.29.29.29（容器出站 UDP53 全超时），
+# 加上 AdGuard ratelimit=20/s，40 并发解析 40% 失败、单次 25 秒 —— 表现就是红果点播放一直转圈。
+# 这里直接按"并发解析成功率 + 耗时"验收，别让它再静默回退。
+DOCKER_DNS=$(docker exec mitmproxy python3 -c "
+import socket,concurrent.futures,time
+hs=['v3-reading.qznovelvod.com','lf3-reading.fqnovelpic.com','webcast5-open-lf.douyin.com','p11-webcast.douyinpic.com','api5-normal-lq.fqnovel.com','i.snssdk.com']
+def one(i):
+    try: socket.gethostbyname(hs[i%len(hs)]); return 1
+    except Exception: return 0
+t=time.time()
+with concurrent.futures.ThreadPoolExecutor(max_workers=40) as ex: r=list(ex.map(one,range(160)))
+print('%d %.1f'%(sum(r),time.time()-t))
+" 2>/dev/null)
+OKN=$(echo "$DOCKER_DNS" | awk '{print $1}'); SECS=$(echo "$DOCKER_DNS" | awk '{print $2}')
+if [[ -z "$OKN" ]]; then
+    warn "无法在 mitmproxy 容器内做解析压测（容器没起？）"
+elif [[ "$OKN" -ge 152 ]]; then
+    ok "容器内 160 次并发解析成功 $OKN 次（${SECS}s）"
+else
+    bad "容器内并发解析只成功 $OKN/160（${SECS}s）→ 手机播放拉 CDN 会成片超时"
+    echo "         查 compose 里 mitmproxy 的 dns 是否只留 172.20.0.2；查 AdGuardHome.yaml 的 ratelimit 是否为 0"
+fi
+
+echo ""
+echo "[7/7] 手机是否真的在这套链路里（看 DNS 日志的客户端 IP）"
 python3 - <<'PY'
 import json, collections, pathlib, time, datetime
 p = pathlib.Path("adguard/work/data/querylog.json")

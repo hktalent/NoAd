@@ -6,6 +6,21 @@
 
 ---
 
+## 0. 当前可用基线（2026-12-10 实测可播放）
+
+> 📌 **改任何配置前先读 [`docs/CONFIG-SNAPSHOT-2026-12-10.md`](docs/CONFIG-SNAPSHOT-2026-12-10.md)**，
+> 里面是逐条核对过的"已知可用"参数、必须放行/必须拦截的域名清单、9 个已踩过的坑，
+> 以及 60 秒排查顺序。git 标签：`working-2026-12-10`。
+>
+> - 域名 → 用途 → 当前 IP：`config/hongguo-domains.tsv`（刷新：`python3 scripts/snapshot-domains.py`）
+> - 整包备份/回滚：`./scripts/snapshot.sh [标签]` → `backups/<标签>.tar.gz`
+> - 一键体检：`./scripts/verify.sh`
+>
+> 三条铁律：`AdGuard ratelimit` 必须为 `0`；mitmproxy 容器的 `dns` 只能有 `172.20.0.2`；
+> 策略档必须停在 `stable`（`stable-exp`/`strict` 会封 `webcast*` 播放链路 → 点播放一直转圈）。
+
+---
+
 ## 一、方案架构
 
 > ⚠️ **2026-11-14 复测必读**：本次发现系统"完全没拦到"的直接原因是

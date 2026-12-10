@@ -50,9 +50,10 @@ services:
     # 手机走代理时，域名解析发生在 mitmproxy 容器内；
     # 若用公共 DNS，广告域名（ad.toutiao.com 等）会绕过 DNS 层拦截，导致广告漏网。
     dns:
+      # 只能留 AdGuardHome 一个。之前还挂了 223.5.5.5 / 119.29.29.29，
+      # 而容器出站 UDP 53 是 100% i/o timeout —— Go resolver 会挨个试，
+      # 并发一高就大批 "Temporary failure in name resolution"，播放 CDN 直接挂。
       - 172.20.0.2
-      - 223.5.5.5
-      - 119.29.29.29
     volumes:
       - ./mitmproxy/scripts:/home/mitmproxy/scripts:ro
       - ./mitmproxy/rules:/home/mitmproxy/rules:ro

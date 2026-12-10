@@ -1,0 +1,21 @@
+# 快照时间: 2026-12-10 23:37:39 CST
+
+## docker ps
+mitmproxy	Up 40 minutes	0.0.0.0:8081->8081/tcp, [::]:8081->8081/tcp, 0.0.0.0:8082->8080/tcp, [::]:8082->8080/tcp
+adguardhome	Up 40 minutes	0.0.0.0:8053->53/tcp, 0.0.0.0:8053->53/udp, [::]:8053->53/tcp, [::]:8053->53/udp, 0.0.0.0:3001->3000/tcp, [::]:3001->3000/tcp
+
+## policy
+当前策略: stable   (/Users/51pwn/MyWork/AdGuardHome/adguard/conf/AdGuardHome.yaml)
+
+## 关键参数
+25:  port: 53
+27:  ratelimit: 0
+276:  blocking_mode: default
+85:      - connection_strategy=lazy
+91:      - upstream_cert=false
+
+## pf nat 规则（需 root，失败属正常）
+(需要 sudo)
+
+## LAN IP
+192.168.0.136
